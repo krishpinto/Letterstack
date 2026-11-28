@@ -67,6 +67,7 @@ import {
 import { STORAGE_KEY, type EmailDocument } from "@/lib/email/document";
 import { PREBUILT_TEMPLATES, blankDocument } from "@/lib/email/templates";
 import { ApiError, errorMessage, fetchJson } from "@/lib/fetch-json";
+import { describeGmailSchedule, estimateGmailSchedule } from "@/lib/send/gmail-schedule";
 import { cn } from "@/lib/utils";
 import { ImportWizard } from "../../contacts/import-wizard";
 import {
@@ -103,6 +104,32 @@ export type CampaignData = {
 };
 
 const RECIPIENT_PAGE_SIZE = 50;
+
+/** A connected Gmail account, as /api/senders/gmail/mailboxes returns it. */
+type SenderMailbox = {
+  id: string;
+  email: string;
+  status: string;
+  /** The cap in force today: the plan's or Gmail's, whichever is lower. */
+  dailyLimit?: number;
+  sentToday?: number;
+};
+
+/** How a send of `recipients` through this mailbox will go out, in one sentence. */
+function gmailScheduleText(
+  mailbox: SenderMailbox | undefined,
+  recipients: number,
+  scheduled: boolean,
+): string | null {
+  if (!mailbox?.dailyLimit) return null;
+  const remainingToday = scheduled
+    ? mailbox.dailyLimit
+    : Math.max(0, mailbox.dailyLimit - (mailbox.sentToday ?? 0));
+  return describeGmailSchedule(
+    estimateGmailSchedule({ recipients, dailyLimit: mailbox.dailyLimit, remainingToday }),
+    { scheduled },
+  );
+}
 
 // datetime-local inputs want local wall-clock time, not the UTC ISO string.
 function toLocalInputValue(date: Date) {
@@ -244,9 +271,7 @@ export function CampaignDetail({
   const [senderDomains, setSenderDomains] = useState<
     { domain: string; readyToSend: boolean }[]
   >([]);
-  const [mailboxes, setMailboxes] = useState<
-    { id: string; email: string; status: string }[]
-  >([]);
+  const [mailboxes, setMailboxes] = useState<SenderMailbox[]>([]);
   // "shared", one of the connected domain names, or `mailbox:<id>`.
   const [senderSource, setSenderSource] = useState("shared");
   const [customLocal, setCustomLocal] = useState("");
@@ -364,7 +389,7 @@ export function CampaignDetail({
       fetchJson<{
         domains?: { domain: string; readyToSend: boolean }[];
       }>("/api/domains"),
-      fetchJson<{ mailboxes?: { id: string; email: string; status: string }[] }>(
+      fetchJson<{ mailboxes?: SenderMailbox[] }>(
         "/api/senders/gmail/mailboxes",
       ),
       // Separate from /api/domains, which fails as a whole when one SES
@@ -388,7 +413,7 @@ export function CampaignDetail({
           setSharedFromIsOwn(Boolean(sharedResult.value.ownAddress));
         }
 
-        let mailboxList: { id: string; email: string; status: string }[] = [];
+        let mailboxList: SenderMailbox[] = [];
         if (mailboxesResult.status === "fulfilled") {
           mailboxList = (mailboxesResult.value.mailboxes ?? []).filter(
             (m) => m.status === "active",
@@ -512,6 +537,7 @@ export function CampaignDetail({
   const viaGmail =
     campaign.senderType === "mailbox" ||
     senderSource.startsWith("mailbox:");
+  const selectedMailbox = mailboxes.find((m) => senderSource === `mailbox:${m.id}`);
 
   // Progress derived values
   const progressTotal = progress?.total ?? 0;
@@ -1699,7 +1725,15 @@ export function CampaignDetail({
                                 <span className="block text-xs text-muted-foreground">
                                   Your Gmail account. Sends as a real Gmail
                                   message, no domain needed.
+                                  {mailbox.dailyLimit
+                                    ? ` Up to ${mailbox.dailyLimit.toLocaleString()} a day.`
+                                    : ""}
                                 </span>
+                                {senderSource === source && recipientCount ? (
+                                  <span className="mt-1 block text-xs font-medium text-foreground">
+                                    {gmailScheduleText(mailbox, recipientCount, false)}
+                                  </span>
+                                ) : null}
                               </span>
                             </label>
                           );
@@ -2116,6 +2150,11 @@ export function CampaignDetail({
         }
         organizationId={campaign.organizationId}
         viaGmail={viaGmail}
+        gmailSchedule={gmailScheduleText(
+          selectedMailbox,
+          confirmIntent === "resume" ? progressRemaining : (recipientCount ?? 0),
+          confirmIntent === "schedule",
+        )}
         testSent={testSent}
         onSendTest={() => {
           setConfirmIntent(null);

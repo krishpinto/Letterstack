@@ -141,6 +141,21 @@ export function planBatches(input: {
  */
 export const GMAIL_CHUNK_SIZE = 15;
 
+/**
+ * Gmail's real constraint is roughly 1 message a second per account: a
+ * short gap between sends, not a batch size, since (unlike SES) there is no
+ * multi-message fan-out for a Gmail campaign at all.
+ */
+export const GMAIL_SEND_GAP_MS = 1100;
+
+/**
+ * The pause between one chunk ending and the next starting. A chunk of 15
+ * at 1.1s each takes about 20s, so this paces a run at roughly 14 a minute,
+ * about 850 an hour: a day's allowance goes out over a few hours instead of
+ * in one burst, which is what Gmail's own abuse checks look for.
+ */
+export const GMAIL_CHUNK_GAP_MS = 45_000;
+
 /** This invocation's slice of a Gmail run, and where the next one starts. */
 export function nextGmailChunk(
   ids: string[],

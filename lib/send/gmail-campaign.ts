@@ -36,7 +36,9 @@ import {
   type UnreachedTally,
 } from "./send-campaign";
 import {
+  GMAIL_CHUNK_GAP_MS,
   GMAIL_CHUNK_SIZE,
+  GMAIL_SEND_GAP_MS as SEND_GAP_MS,
   gmailDeduplicationId,
   nextGmailChunk,
   pendingIdsInOrder,
@@ -69,22 +71,11 @@ import {
  * still reserved for the whole audience up front (dispatch-campaign.ts).
  */
 
-// Gmail's real constraint is roughly 1 message/second per account — a short
-// gap between sends, not a batch size, since (unlike SES) there's no
-// multi-message fan-out for a Gmail campaign at all; see publishGmailRun.
-const SEND_GAP_MS = 1100;
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * The pause between one chunk ending and the next starting. With 15 rows at
- * 1.1s each, a chunk takes about 20s, so this paces a run at roughly 14 a
- * minute, about 850 an hour: a daily allowance goes out over a few hours
- * instead of in one burst, which is what Gmail's own abuse checks look for.
- */
-export const GMAIL_CHUNK_GAP_MS = 45_000;
 
 /** Why a run stopped early. Everything not yet sent is still "pending". */
 export type GmailHalt =
