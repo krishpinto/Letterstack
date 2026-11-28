@@ -8,33 +8,24 @@ import {
   BarChart2Icon,
   CalendarClockIcon,
   CalendarIcon,
-  CheckIcon,
   CircleAlertIcon,
   Edit3Icon,
   FlaskConicalIcon,
-  FolderIcon,
   PlusIcon,
   RefreshCwIcon,
-  ReplaceIcon,
   RotateCcwIcon,
   SearchIcon,
   SendIcon,
   Trash2Icon,
   TriangleAlertIcon,
   UploadIcon,
-  UsersRoundIcon,
+  UserPlusIcon,
 } from "lucide-react";
 
 import { confirmDialog } from "@/components/app-dialogs";
 import { ErrorState, useAsyncData } from "@/components/data-state";
 import { toast } from "@/components/toast";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -44,12 +35,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   Field,
   FieldDescription,
@@ -89,6 +75,7 @@ import {
   type SendIntent,
 } from "./confirm-send-dialog";
 import { SendTestDialog, testSentKey } from "./send-test-dialog";
+import { ChecklistRow, StaticRow } from "./checklist-row";
 import { STALL_THRESHOLD_MS, trackStall, type StallTracker } from "./stall";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -141,6 +128,14 @@ function formatScheduleTime(iso: string) {
 }
 
 type SectionKey = "to" | "from" | "subject" | "sendtime";
+type ChecklistKey = SectionKey | "content";
+const checklistOrder: ChecklistKey[] = [
+  "to",
+  "from",
+  "subject",
+  "sendtime",
+  "content",
+];
 
 type CampaignRecipient = {
   id: string;
@@ -267,6 +262,10 @@ export function CampaignDetail({
   const [orgAudienceCount, setOrgAudienceCount] = useState(0);
   const [foldersError, setFoldersError] = useState<string | null>(null);
   const [selectedFolders, setSelectedFolders] = useState<Set<string>>(new Set());
+  // "Everyone in your audience" ticked: the one Add button adds everyone and
+  // the folder boxes are disabled.
+  const [everyoneSelected, setEveryoneSelected] = useState(false);
+  const [addOneOpen, setAddOneOpen] = useState(false);
 
   // "On this campaign" list: search + paging over the full recipient list.
   const [recipientQuery, setRecipientQuery] = useState("");
@@ -479,22 +478,23 @@ export function CampaignDetail({
     [campaign.htmlSnapshot],
   );
   const gmailClipRisk = htmlBytes > 102_000;
+  const hasContent = campaign.htmlSnapshot.trim().length > 0;
   const hasUnsubscribe = campaign.htmlSnapshot.includes("{{unsubscribe_url}}");
 
-  const ready = {
+  // The five required checklist items, in display order. The test email is
+  // recommended only: it has its own card and never counts here.
+  const ready: Record<ChecklistKey, boolean> = {
     to: (recipientCount ?? 0) > 0,
     from: Boolean(campaign.fromName.trim() && campaign.fromEmail.trim()),
     subject: Boolean(campaign.subject.trim()),
     sendtime: sendMode === "now" || Boolean(scheduleAt),
-    content: true,
-    unsubscribe: hasUnsubscribe,
-    // Recommended, not required: counted in the checklist so it nudges,
-    // left out of canSend so it never blocks.
-    test: testSent,
+    // Content is only done when there is an email and it can be unsubscribed from.
+    content: hasContent && hasUnsubscribe,
   };
-  const canSend = ready.to && ready.from && ready.subject && ready.unsubscribe;
-  const doneCount = Object.values(ready).filter(Boolean).length;
-  const totalItems = Object.keys(ready).length;
+  // Send time is checked separately: the schedule button also needs a date.
+  const canSend = ready.to && ready.from && ready.subject && ready.content;
+  const doneCount = checklistOrder.filter((key) => ready[key]).length;
+  const totalItems = checklistOrder.length;
   const viaGmail =
     campaign.senderType === "mailbox" ||
     senderSource.startsWith("mailbox:");
@@ -702,7 +702,10 @@ export function CampaignDetail({
           `Added ${data.summary.imported.toLocaleString()} recipient${data.summary.imported === 1 ? "" : "s"}`,
         );
       }
-      if (clearFolders) setSelectedFolders(new Set());
+      if (clearFolders) {
+        setSelectedFolders(new Set());
+        setEveryoneSelected(false);
+      }
       await loadAudience();
     } catch (err) {
       setAudienceError(errorMessage(err, "Could not add those contacts."));
@@ -712,7 +715,7 @@ export function CampaignDetail({
   }
 
   function addEveryone() {
-    return addFromAudience(undefined);
+    return addFromAudience(undefined, true);
   }
 
   function addSelectedFolders() {
@@ -891,108 +894,187 @@ export function CampaignDetail({
 
   // ─── Render ─────────────────────────────────────────────────────────────────
 
+  const toggleRow = (key: SectionKey) => (next: boolean) =>
+    setOpen(next ? key : null);
+
+  const recipientSummary = audienceLoadError
+    ? "Couldn't load recipients"
+    : recipientCount === null
+      ? "Loading recipients…"
+      : ready.to
+        ? `${recipientCount.toLocaleString()} recipient${recipientCount === 1 ? "" : "s"}`
+        : "Who are you sending this email to?";
+
+  const fromSummary = ready.from ? (
+    <>
+      {campaign.fromName}
+      <span className="text-muted-foreground"> · </span>
+      {campaign.fromEmail}
+    </>
+  ) : (
+    "Who is this email from?"
+  );
+
+  const subjectSummary = ready.subject ? (
+    <>
+      {campaign.subject}
+      {previewText && (
+        <span className="text-muted-foreground"> · {previewText}</span>
+      )}
+    </>
+  ) : (
+    "What's the subject line for this email?"
+  );
+
+  const sendTimeSummary =
+    isScheduled && campaign.scheduledAt
+      ? `Scheduled for ${formatScheduleTime(campaign.scheduledAt)}`
+      : sendMode === "schedule"
+        ? scheduleAt
+          ? `Schedule for ${formatScheduleTime(new Date(scheduleAt).toISOString())}`
+          : "When should this email go out?"
+        : "Send now";
+
+  const blockCount = campaign.document?.blocks.length ?? 0;
+  const contentSummary = !hasContent
+    ? "What does this email say? Design it in the editor."
+    : !hasUnsubscribe
+      ? "No unsubscribe link. Add one in the editor to send."
+      : blockCount > 0
+        ? `Designed in the editor · ${blockCount} block${blockCount === 1 ? "" : "s"}`
+        : "Designed in the editor";
+
+  // The checklist names every missing item at once, not just the first.
+  const missing: string[] = [];
+  if (!ready.to && recipientCount !== null && !audienceLoadError)
+    missing.push("recipients");
+  if (!ready.from) missing.push("a sender");
+  if (!ready.subject) missing.push("a subject");
+  if (!ready.sendtime) missing.push("a send time");
+  if (!hasContent) missing.push("email content");
+  else if (!hasUnsubscribe) missing.push("an unsubscribe link");
+  const readyLine = audienceLoadError
+    ? "Recipients couldn't be loaded. Try again in the To step."
+    : missing.length > 0
+      ? `Add ${joinWithAnd(missing)} to ${sendMode === "schedule" ? "schedule" : "send"}`
+      : isScheduled
+        ? "Scheduled and ready"
+        : sendMode === "schedule"
+          ? "Ready to schedule"
+          : "Ready to send";
+
+  const addLabel = everyoneSelected
+    ? "Add everyone"
+    : selectedFolders.size > 0
+      ? `Add ${selectedFolders.size} folder${selectedFolders.size === 1 ? "" : "s"}`
+      : folders.length > 0
+        ? "Add folders"
+        : "Add everyone";
+  const addDisabled =
+    audienceImporting ||
+    (everyoneSelected ? orgAudienceCount === 0 : selectedFolders.size === 0);
+
   return (
     <div className="flex flex-col gap-5">
-      {/* ── Header ── */}
-      <header className="flex flex-col gap-3 rounded-lg border border-border p-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-center gap-3">
-          <Button variant="outline" size="icon-sm" asChild>
-            <Link href="/dashboard/campaigns" aria-label="Back to campaigns">
-              <ArrowLeftIcon data-icon="inline-start" />
-            </Link>
-          </Button>
-          <h1 className="truncate text-base font-semibold">{campaign.name}</h1>
-          <CampaignStatusBadge
-            status={campaign.status}
-            isFinished={isFinished}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {!isEditable && (
-            <>
-              <Button variant="outline" asChild>
-                <Link href={`/dashboard/campaigns/analytics/${campaign.id}`}>
-                  <BarChart2Icon data-icon="inline-start" />
-                  View analytics
+      {/* ── Header: sticks to the top of the scroll area so Send stays in
+             reach. The negative margins cancel the shell's page padding, and
+             the negative top does too: sticky offsets start inside it. ── */}
+      <header className="sticky -top-4 z-20 -mx-4 -mt-4 border-b border-border bg-background md:-top-6 md:-mx-6 md:-mt-6">
+        <div className="bg-muted/30">
+          <div className="flex flex-col gap-3 bg-muted/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between md:px-6">
+            <div className="flex min-w-0 items-center gap-3">
+              <Button variant="outline" size="icon-sm" asChild>
+                <Link href="/dashboard/campaigns" aria-label="Back to campaigns">
+                  <ArrowLeftIcon />
                 </Link>
               </Button>
-              <Button onClick={reuseCampaign} disabled={reusing}>
-                {reusing ? (
-                  <Spinner data-icon="inline-start" />
-                ) : (
-                  <RotateCcwIcon data-icon="inline-start" />
-                )}
-                {reusing ? "Creating draft…" : "Reuse campaign"}
-              </Button>
-            </>
-          )}
-          {isEditable && (
-            <Button
-              variant="outline"
-              onClick={() => setTestOpen(true)}
-              disabled={!campaign.htmlSnapshot}
-            >
-              <FlaskConicalIcon data-icon="inline-start" />
-              Send test
-            </Button>
-          )}
-          {isScheduled && (
-            <>
-              <Button
-                variant="outline"
-                onClick={cancelSchedule}
-                disabled={cancelingSchedule || sending}
-              >
-                {cancelingSchedule && <Spinner data-icon="inline-start" />}
-                Cancel schedule
-              </Button>
-              <Button
-                onClick={() => setConfirmIntent("send")}
-                disabled={sending || !canSend}
-              >
-                {sending ? (
-                  <Spinner data-icon="inline-start" />
-                ) : (
-                  <SendIcon data-icon="inline-start" />
-                )}
-                {sending ? "Sending…" : "Send now"}
-              </Button>
-            </>
-          )}
-          {isDraft && (
-            <>
-              <Button variant="outline" asChild>
-                <Link href="/dashboard/campaigns">Finish later</Link>
-              </Button>
-              {sendMode === "schedule" ? (
-                <Button
-                  onClick={() => setConfirmIntent("schedule")}
-                  disabled={scheduling || !canSend || !scheduleAt}
-                >
-                  {scheduling ? (
-                    <Spinner data-icon="inline-start" />
-                  ) : (
-                    <CalendarClockIcon data-icon="inline-start" />
-                  )}
-                  {scheduling ? "Scheduling…" : "Schedule"}
-                </Button>
-              ) : (
-                <Button
-                  onClick={() => setConfirmIntent("send")}
-                  disabled={sending || !canSend}
-                >
-                  {sending ? (
-                    <Spinner data-icon="inline-start" />
-                  ) : (
-                    <SendIcon data-icon="inline-start" />
-                  )}
-                  {sending ? "Sending…" : "Send"}
-                </Button>
+              <h1 className="truncate text-base font-semibold">
+                {campaign.name}
+              </h1>
+              <CampaignStatusBadge
+                status={campaign.status}
+                isFinished={isFinished}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {!isEditable && (
+                <>
+                  <Button variant="outline" asChild>
+                    <Link href={`/dashboard/campaigns/analytics/${campaign.id}`}>
+                      <BarChart2Icon data-icon="inline-start" />
+                      View analytics
+                    </Link>
+                  </Button>
+                  <Button onClick={reuseCampaign} disabled={reusing}>
+                    {reusing ? (
+                      <Spinner data-icon="inline-start" />
+                    ) : (
+                      <RotateCcwIcon data-icon="inline-start" />
+                    )}
+                    {reusing ? "Creating draft…" : "Reuse campaign"}
+                  </Button>
+                </>
               )}
-            </>
-          )}
+              {isScheduled && (
+                <>
+                  <Button
+                    variant="outline"
+                    onClick={cancelSchedule}
+                    disabled={cancelingSchedule || sending}
+                  >
+                    {cancelingSchedule && <Spinner data-icon="inline-start" />}
+                    Cancel schedule
+                  </Button>
+                  <Button
+                    onClick={() => setConfirmIntent("send")}
+                    disabled={sending || !canSend}
+                  >
+                    {sending ? (
+                      <Spinner data-icon="inline-start" />
+                    ) : (
+                      <SendIcon data-icon="inline-start" />
+                    )}
+                    {sending ? "Sending…" : "Send now"}
+                  </Button>
+                </>
+              )}
+              {isDraft && (
+                <>
+                  <Button variant="outline" asChild>
+                    <Link href="/dashboard/campaigns">Finish later</Link>
+                  </Button>
+                  {sendMode === "schedule" ? (
+                    <Button
+                      onClick={() => setConfirmIntent("schedule")}
+                      disabled={scheduling || !canSend || !scheduleAt}
+                    >
+                      {scheduling ? (
+                        <Spinner data-icon="inline-start" />
+                      ) : (
+                        <CalendarClockIcon data-icon="inline-start" />
+                      )}
+                      {scheduling ? "Scheduling…" : "Schedule"}
+                    </Button>
+                  ) : (
+                    <Button
+                      onClick={() => setConfirmIntent("send")}
+                      disabled={sending || !canSend}
+                    >
+                      {sending ? (
+                        <Spinner data-icon="inline-start" />
+                      ) : (
+                        <SendIcon data-icon="inline-start" />
+                      )}
+                      {sending ? "Sending…" : "Send"}
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
         </div>
       </header>
+
       {/* ── Alerts ── */}
       {error && (
         <Alert variant="destructive">
@@ -1016,9 +1098,9 @@ export function CampaignDetail({
         <Alert>
           <TriangleAlertIcon data-icon="inline-start" />
           <AlertDescription>
-            This email is {Math.round(htmlBytes / 1024)}KB — over Gmail&apos;s
-            ~102KB clipping limit. Content near the end (including the
-            unsubscribe link) may be hidden.
+            This email is {Math.round(htmlBytes / 1024)}KB, which is over
+            Gmail&apos;s clipping limit of about 102KB. Content near the end,
+            including the unsubscribe link, may be hidden.
           </AlertDescription>
         </Alert>
       )}
@@ -1038,7 +1120,7 @@ export function CampaignDetail({
         </Alert>
       )}
 
-      {/* ── Send progress bar — live sends only; finished campaigns show
+      {/* ── Send progress bar: live sends only. Finished campaigns show
              their numbers in analytics, not a stuck 100% bar ── */}
       {!isEditable && !isFailed && progress && !isFinished && (
         <Card size="sm">
@@ -1094,7 +1176,7 @@ export function CampaignDetail({
       >
         {(
           [
-            ["checklist", "Checklist"],
+            ["checklist", isEditable ? "Checklist" : "Details"],
             ["preview", "Email preview"],
           ] as const
         ).map(([key, label]) => (
@@ -1117,1083 +1199,747 @@ export function CampaignDetail({
       </div>
 
       {/* ── Main grid ── */}
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(520px,1.1fr)]">
-
-        {/* ── LEFT: Send checklist ── */}
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
+        {/* ── LEFT: checklist ── */}
         <div
           className={cn(
             "min-w-0 flex-col gap-4 lg:flex",
             mobileView === "checklist" ? "flex" : "hidden",
           )}
         >
-          <Card className="py-0 gap-0">
-            <CardHeader className="py-4 px-4 bg-card">
-              <div className="flex items-center justify-between gap-3">
-                <CardTitle className="text-base font-semibold">Send checklist</CardTitle>
-                <div className="flex items-center gap-3">
-                  {/* Segmented progress bar as vertical pill indicators */}
-                  <div className="flex gap-[3px] items-center" aria-hidden>
-                    {Array.from({ length: 18 }).map((_, i) => {
-                      const activeSegments = Math.round((doneCount / totalItems) * 18);
-                      return (
-                        <div
-                          key={i}
-                          className={cn(
-                            "h-3.5 w-[3px] rounded-full transition-colors duration-300",
-                            i < activeSegments ? "bg-emerald-500" : "bg-muted-foreground/25"
-                          )}
-                        />
-                      );
-                    })}
-                  </div>
-                  <span className="text-sm font-semibold tabular-nums text-foreground/90">
-                    {doneCount}/{totalItems}
+          {isEditable ? (
+            <section
+              aria-label="Send checklist"
+              className="overflow-hidden rounded-xl border border-border bg-card"
+            >
+              {/* Progress: required items only. The test email never counts. */}
+              <div className="px-4 pt-5 pb-5 sm:px-6">
+                <div className="flex flex-col gap-1 text-[13px] sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                  <span className="font-medium text-foreground">
+                    {doneCount} of {totalItems} done
+                  </span>
+                  <span className="text-muted-foreground sm:text-right">
+                    {readyLine}
                   </span>
                 </div>
+                <div
+                  className="mt-3 flex gap-1.5"
+                  role="progressbar"
+                  aria-label="Checklist progress"
+                  aria-valuemin={0}
+                  aria-valuemax={totalItems}
+                  aria-valuenow={doneCount}
+                >
+                  {checklistOrder.map((key) => (
+                    <span
+                      key={key}
+                      className={cn(
+                        "h-1 flex-1 rounded-full transition-colors",
+                        ready[key] ? "bg-emerald-500" : "bg-foreground/10",
+                      )}
+                    />
+                  ))}
+                </div>
               </div>
-            </CardHeader>
 
-            <CardContent className="flex flex-col p-0 bg-card">
-              {isEditable ? (
-                // ── DRAFT / SCHEDULED: interactive accordion ──
-                <>
-                  <Accordion
-                    type="single"
-                    collapsible
-                    value={open ?? ""}
-                    onValueChange={(v) =>
-                      setOpen(v ? (v as SectionKey) : null)
-                    }
-                    className="flex flex-col divide-y divide-border"
-                  >
-                    {/* To */}
-                    <AccordionItem
-                      value="to"
-                      className={cn(
-                        "border-0 transition-colors duration-200",
-                        open === "to" ? "bg-muted/40" : "hover:bg-muted/10"
-                      )}
-                    >
-                      <AccordionTrigger className="px-4 py-3.5 hover:no-underline">
-                        <span className="flex min-w-0 items-start gap-3">
-                          <StepCircle done={ready.to} num={1} active={open === "to"} />
-                          <span className="min-w-0 text-left">
-                            <span className="block text-sm font-semibold">
-                              To
-                            </span>
-                            <span className="mt-0.5 block text-xs">
-                              <span className="font-semibold text-foreground">
-                                {audienceLoadError
-                                  ? "Couldn't load recipients"
-                                  : recipientCount === null
-                                    ? "…"
-                                    : `${recipientCount.toLocaleString()} recipient${recipientCount === 1 ? "" : "s"}`}
-                              </span>
-                              <span className="text-muted-foreground">
-                                {" "}
-                                — Campaign audience
-                              </span>
-                            </span>
+              <div className="divide-y divide-border border-t border-border">
+                {/* To */}
+                <ChecklistRow
+                  title="To"
+                  summary={recipientSummary}
+                  done={ready.to}
+                  tone={audienceLoadError ? "warning" : undefined}
+                  open={open === "to"}
+                  onOpenChange={toggleRow("to")}
+                >
+                  <div className="flex flex-col gap-4">
+                    {!canEditAudience && (
+                      <Alert>
+                        <CalendarClockIcon />
+                        <AlertDescription>
+                          Recipients are locked while the campaign is
+                          scheduled. Cancel the schedule to add or remove
+                          people.
+                        </AlertDescription>
+                      </Alert>
+                    )}
+
+                    {canEditAudience &&
+                      (foldersError ? (
+                        <div className="flex flex-col gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
+                          <span className="text-destructive">
+                            Couldn&apos;t load your folders: {foldersError}
                           </span>
-                        </span>
-                      </AccordionTrigger>
-                      {/* h-auto: the ui component pins the measured open height, which clips
-                          content that appears after opening (e.g. the schedule picker) */}
-                      <AccordionContent className="h-auto! px-4 pb-4 pt-1">
-                        <FieldGroup className="gap-4">
-                          {!canEditAudience && (
-                            <Alert>
-                              <CalendarClockIcon />
-                              <AlertDescription>
-                                Recipients are locked while the campaign is
-                                scheduled. Cancel the schedule to add or
-                                remove people.
-                              </AlertDescription>
-                            </Alert>
-                          )}
-                          {/* Primary: pull people in from a folder (or everyone) */}
-                          {canEditAudience && (
-                          <Field>
-                            <FieldLabel>Add people from your audience</FieldLabel>
-                            <FieldDescription>
-                              Pick a folder to add everyone in it, or add your
-                              whole audience. Suppressed contacts are always
-                              skipped.
-                            </FieldDescription>
-                            {foldersError ? (
-                              <div className="flex flex-col gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
-                                <span className="text-destructive">
-                                  Couldn&apos;t load your folders: {foldersError}
-                                </span>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  className="shrink-0 self-start sm:self-auto"
-                                  onClick={() => void loadFolders()}
-                                >
-                                  <RefreshCwIcon data-icon="inline-start" />
-                                  Try again
-                                </Button>
-                              </div>
-                            ) : (
-                            <div className="flex flex-col gap-2">
-                              {/* Everyone */}
-                              <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
-                                <span className="flex min-w-0 items-center gap-2 text-sm">
-                                  <UsersRoundIcon className="size-4 shrink-0 text-muted-foreground" />
-                                  <span className="font-medium">Everyone</span>
-                                  <span className="text-muted-foreground">
-                                    {orgAudienceCount.toLocaleString()} contact
-                                    {orgAudienceCount === 1 ? "" : "s"}
-                                  </span>
-                                </span>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={addEveryone}
-                                  disabled={
-                                    audienceImporting || orgAudienceCount === 0
-                                  }
-                                >
-                                  Add all
-                                </Button>
-                              </div>
-
-                              {/* Folders */}
-                              {folders.length > 0 ? (
-                                <>
-                                  <div className="overflow-hidden rounded-lg border border-border">
-                                    <div className="max-h-56 divide-y divide-border overflow-y-auto">
-                                      {folders.map((folder) => (
-                                        <label
-                                          key={folder.id}
-                                          className="flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-muted/20"
-                                        >
-                                          <Checkbox
-                                            checked={selectedFolders.has(
-                                              folder.id,
-                                            )}
-                                            onCheckedChange={() =>
-                                              toggleSelectedFolder(folder.id)
-                                            }
-                                            aria-label={`Select ${folder.name}`}
-                                          />
-                                          <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
-                                          <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                                            {folder.name}
-                                          </span>
-                                          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                                            {(folderCounts[folder.id] ?? 0).toLocaleString()}
-                                          </span>
-                                        </label>
-                                      ))}
-                                    </div>
-                                  </div>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    className="self-start"
-                                    onClick={addSelectedFolders}
-                                    disabled={
-                                      audienceImporting ||
-                                      selectedFolders.size === 0
-                                    }
-                                  >
-                                    {audienceImporting ? (
-                                      <Spinner data-icon="inline-start" />
-                                    ) : (
-                                      <PlusIcon data-icon="inline-start" />
-                                    )}
-                                    {selectedFolders.size > 0
-                                      ? `Add ${selectedFolders.size} folder${selectedFolders.size === 1 ? "" : "s"}`
-                                      : "Add selected folders"}
-                                  </Button>
-                                </>
-                              ) : (
-                                <div className="rounded-lg border border-dashed border-border px-3 py-3 text-xs text-muted-foreground">
-                                  No folders yet. Group your contacts into
-                                  folders on the{" "}
-                                  <Link
-                                    href="/dashboard/contacts"
-                                    className="underline underline-offset-2"
-                                  >
-                                    Audience page
-                                  </Link>{" "}
-                                  to send to a specific list.
-                                </div>
-                              )}
-                            </div>
-                            )}
-                            {audienceError && (
-                              <FieldError>{audienceError}</FieldError>
-                            )}
-                          </Field>
-                          )}
-
-                          {/* Secondary: one-off extras */}
-                          {canEditAudience && (
-                          <Field>
-                            <FieldLabel>Add a few extra people</FieldLabel>
-                            <FieldDescription>
-                              One-off recipients for this campaign only — they
-                              aren&apos;t saved to your audience.
-                            </FieldDescription>
-                            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.7fr)_auto]">
-                              <Input
-                                value={audienceEmail}
-                                onChange={(e) =>
-                                  setAudienceEmail(e.target.value)
-                                }
-                                placeholder="email@example.com"
-                                aria-label="Recipient email"
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter" && audienceEmail.trim())
-                                    addAudienceRecipient();
-                                }}
-                              />
-                              <Input
-                                value={audienceName}
-                                onChange={(e) =>
-                                  setAudienceName(e.target.value)
-                                }
-                                placeholder="Name"
-                                aria-label="Recipient name"
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter" && audienceEmail.trim())
-                                    addAudienceRecipient();
-                                }}
-                              />
-                              <Button
-                                type="button"
-                                variant="outline"
-                                onClick={addAudienceRecipient}
-                                disabled={
-                                  audienceSaving || !audienceEmail.trim()
-                                }
-                              >
-                                {audienceSaving ? (
-                                  <Spinner data-icon="inline-start" />
-                                ) : (
-                                  <PlusIcon data-icon="inline-start" />
-                                )}
-                                Add
-                              </Button>
-                            </div>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="self-start"
-                              onClick={() => setImportOpen(true)}
-                            >
-                              <UploadIcon data-icon="inline-start" />
-                              Import from a file
-                            </Button>
-                          </Field>
-                          )}
-
-                          {/* Who's currently on the campaign */}
-                          <Field>
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <FieldLabel>
-                                On this campaign
-                                {recipientCount !== null && recipientCount > 0
-                                  ? ` · ${recipientCount.toLocaleString()}`
-                                  : ""}
-                              </FieldLabel>
-                              {canEditAudience && (recipientCount ?? 0) > 0 && (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className="text-destructive hover:text-destructive"
-                                  onClick={removeAllRecipients}
-                                  disabled={removingAll}
-                                >
-                                  {removingAll ? (
-                                    <Spinner data-icon="inline-start" />
-                                  ) : (
-                                    <Trash2Icon data-icon="inline-start" />
-                                  )}
-                                  Remove all
-                                </Button>
-                              )}
-                            </div>
-                            {recipients.length > RECIPIENT_PAGE_SIZE && (
-                              <div className="relative">
-                                <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                                <Input
-                                  value={recipientQuery}
-                                  onChange={(e) => {
-                                    setRecipientQuery(e.target.value);
-                                    setRecipientPage(1);
-                                  }}
-                                  placeholder="Search recipients…"
-                                  aria-label="Search recipients"
-                                  className="pl-8"
-                                />
-                              </div>
-                            )}
-                            <div className="overflow-hidden rounded-lg border border-border">
-                              {audienceLoadError ? (
-                                <ErrorState
-                                  className="py-6"
-                                  title="Couldn't load this campaign's recipients"
-                                  message={audienceLoadError}
-                                  onRetry={() => void loadAudience()}
-                                />
-                              ) : audience.status === "loading" ? (
-                                <div className="flex items-center justify-center gap-2 px-3 py-6 text-sm text-muted-foreground">
-                                  <Spinner />
-                                  Loading recipients…
-                                </div>
-                              ) : recipientPageItems.length > 0 ? (
-                                <div className="max-h-80 divide-y divide-border overflow-y-auto">
-                                  {recipientPageItems.map((r) => (
-                                    <div
-                                      key={r.id}
-                                      className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
-                                    >
-                                      <span className="min-w-0">
-                                        <span className="block truncate font-medium">
-                                          {r.name ||
-                                            r.email.split("@")[0]}
-                                        </span>
-                                        <span className="block truncate text-xs text-muted-foreground">
-                                          {r.email}
-                                        </span>
-                                      </span>
-                                      {canEditAudience && (
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon-sm"
-                                          onClick={() =>
-                                            removeAudienceRecipient(r.id)
-                                          }
-                                          aria-label={`Remove ${r.email}`}
-                                          title="Remove recipient"
-                                        >
-                                          <Trash2Icon />
-                                        </Button>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : (
-                                <div className="px-3 py-6 text-center text-sm text-muted-foreground">
-                                  {recipients.length > 0
-                                    ? "No recipients match that search."
-                                    : "No recipients yet. Add a folder above to get started."}
-                                </div>
-                              )}
-                            </div>
-                            {filteredRecipients.length > RECIPIENT_PAGE_SIZE && (
-                              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                                <span className="tabular-nums">
-                                  {(recipientPageStart + 1).toLocaleString()}–
-                                  {(recipientPageStart + recipientPageItems.length).toLocaleString()}{" "}
-                                  of {filteredRecipients.length.toLocaleString()}
-                                </span>
-                                <span className="flex items-center gap-1">
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() =>
-                                      setRecipientPage(Math.max(1, safeRecipientPage - 1))
-                                    }
-                                    disabled={safeRecipientPage <= 1}
-                                  >
-                                    Previous
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() =>
-                                      setRecipientPage(
-                                        Math.min(recipientPageCount, safeRecipientPage + 1),
-                                      )
-                                    }
-                                    disabled={safeRecipientPage >= recipientPageCount}
-                                  >
-                                    Next
-                                  </Button>
-                                </span>
-                              </div>
-                            )}
-                          </Field>
-
-                          {/* Do not send to */}
-                          <Field>
-                            <FieldLabel>Do not send to</FieldLabel>
-                            <div className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
-                              This organization&apos;s do-not-mail list is
-                              always excluded.
-                            </div>
-                          </Field>
-                        </FieldGroup>
-                      </AccordionContent>
-                    </AccordionItem>
-
-                    {/* From */}
-                    <AccordionItem
-                      value="from"
-                      className={cn(
-                        "border-0 transition-colors duration-200",
-                        open === "from" ? "bg-muted/40" : "hover:bg-muted/10"
-                      )}
-                    >
-                      <AccordionTrigger className="px-4 py-3.5 hover:no-underline">
-                        <span className="flex min-w-0 items-start gap-3">
-                          <StepCircle done={ready.from} num={2} active={open === "from"} />
-                          <span className="min-w-0 text-left">
-                            <span className="block text-sm font-semibold">
-                              From
-                            </span>
-                            <span className="mt-0.5 block text-xs">
-                              <span className="font-medium text-foreground">
-                                {campaign.fromName || "No name"}
-                              </span>
-                              <span className="text-muted-foreground">
-                                {" "}
-                                —{" "}
-                                {campaign.fromEmail || "no email"}
-                              </span>
-                            </span>
-                          </span>
-                        </span>
-                      </AccordionTrigger>
-                      {/* h-auto: the ui component pins the measured open height, which clips
-                          content that appears after opening (e.g. the schedule picker) */}
-                      <AccordionContent className="h-auto! px-4 pb-4 pt-1">
-                        <FieldGroup className="gap-4">
-                          <Field>
-                            <FieldLabel htmlFor="from-name">
-                              From name
-                            </FieldLabel>
-                            <Input
-                              id="from-name"
-                              value={fromName}
-                              onChange={(e) => setFromName(e.target.value)}
-                              placeholder="LetterStack"
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0 self-start sm:self-auto"
+                            onClick={() => void loadFolders()}
+                          >
+                            <RefreshCwIcon data-icon="inline-start" />
+                            Try again
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="overflow-hidden rounded-lg border border-border bg-background">
+                          <label className="flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-muted/30">
+                            <Checkbox
+                              checked={everyoneSelected}
+                              onCheckedChange={(v) =>
+                                setEveryoneSelected(v === true)
+                              }
+                              disabled={orgAudienceCount === 0}
                             />
-                          </Field>
-                          <Field>
-                            <FieldLabel>Sending address</FieldLabel>
-                            <div className="flex flex-col gap-2">
-                              {sharedFromEmail && (
+                            <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
+                              Everyone in your audience
+                            </span>
+                            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                              {orgAudienceCount.toLocaleString()}
+                            </span>
+                          </label>
+                          {folders.length > 0 ? (
+                            <div className="max-h-64 divide-y divide-border overflow-y-auto border-t border-border">
+                              {folders.map((folder) => (
                                 <label
+                                  key={folder.id}
                                   className={cn(
-                                    "flex cursor-pointer items-center gap-3 rounded-lg border p-3",
-                                    senderSource === "shared"
-                                      ? "border-primary bg-primary/5"
-                                      : "border-border",
+                                    "flex items-center gap-3 px-3 py-2.5",
+                                    everyoneSelected
+                                      ? "cursor-not-allowed opacity-50"
+                                      : "cursor-pointer hover:bg-muted/30",
                                   )}
                                 >
-                                  <input
-                                    type="radio"
-                                    name="sender-address"
-                                    checked={senderSource === "shared"}
-                                    onChange={() => setSenderSource("shared")}
-                                    className="accent-current"
-                                  />
-                                  <span className="min-w-0 flex-1">
-                                    <span className="block truncate text-sm font-medium">
-                                      {sharedFromEmail}
-                                    </span>
-                                    <span className="block text-xs text-muted-foreground">
-                                      Shared LetterStack address — works
-                                      immediately
-                                    </span>
-                                  </span>
-                                </label>
-                              )}
-                              {senderDomains.map((entry) => (
-                                <label
-                                  key={entry.domain}
-                                  className={cn(
-                                    "flex items-start gap-3 rounded-lg border p-3",
-                                    entry.readyToSend
-                                      ? "cursor-pointer"
-                                      : "opacity-70",
-                                    senderSource === entry.domain
-                                      ? "border-primary bg-primary/5"
-                                      : "border-border",
-                                  )}
-                                >
-                                  <input
-                                    type="radio"
-                                    name="sender-address"
-                                    checked={senderSource === entry.domain}
-                                    disabled={!entry.readyToSend}
-                                    onChange={() =>
-                                      setSenderSource(entry.domain)
+                                  <Checkbox
+                                    checked={
+                                      everyoneSelected ||
+                                      selectedFolders.has(folder.id)
                                     }
-                                    className="mt-1 accent-current"
+                                    disabled={everyoneSelected}
+                                    onCheckedChange={() =>
+                                      toggleSelectedFolder(folder.id)
+                                    }
                                   />
-                                  <span className="min-w-0 flex-1">
-                                    {senderSource === entry.domain ? (
-                                      <span className="flex items-center gap-1">
-                                        <Input
-                                          value={customLocal}
-                                          onChange={(e) =>
-                                            setCustomLocal(
-                                              e.target.value
-                                                .toLowerCase()
-                                                .replace(/[^a-z0-9._+-]/g, ""),
-                                            )
-                                          }
-                                          placeholder="hello"
-                                          className="h-8 min-w-0 flex-1"
-                                          aria-label="Sender address name"
-                                        />
-                                        <span className="shrink-0 text-sm text-muted-foreground">
-                                          @{entry.domain}
-                                        </span>
-                                      </span>
-                                    ) : (
-                                      <span className="block truncate text-sm font-medium">
-                                        @{entry.domain}
-                                      </span>
-                                    )}
-                                    <span className="mt-1 block text-xs text-muted-foreground">
-                                      Your connected domain — any address name
-                                      works (updates, applications, hello…)
-                                    </span>
+                                  <span className="min-w-0 flex-1 truncate text-[13px]">
+                                    {folder.name}
                                   </span>
-                                  {!entry.readyToSend && (
-                                    <Badge variant="outline">
-                                      Pending verification
-                                    </Badge>
-                                  )}
+                                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                                    {(folderCounts[folder.id] ?? 0).toLocaleString()}
+                                  </span>
                                 </label>
                               ))}
-                              {mailboxes.map((mailbox) => {
-                                const source = `mailbox:${mailbox.id}`;
-                                return (
-                                  <label
-                                    key={mailbox.id}
-                                    className={cn(
-                                      "flex cursor-pointer items-center gap-3 rounded-lg border p-3",
-                                      senderSource === source
-                                        ? "border-primary bg-primary/5"
-                                        : "border-border",
-                                    )}
-                                  >
-                                    <input
-                                      type="radio"
-                                      name="sender-address"
-                                      checked={senderSource === source}
-                                      onChange={() => setSenderSource(source)}
-                                      className="accent-current"
-                                    />
-                                    <span className="min-w-0 flex-1">
-                                      <span className="block truncate text-sm font-medium">
-                                        {mailbox.email}
-                                      </span>
-                                      <span className="block text-xs text-muted-foreground">
-                                        Your Gmail account — sends as a real
-                                        Gmail message, no domain needed
-                                      </span>
-                                    </span>
-                                  </label>
-                                );
-                              })}
                             </div>
-                            {sendersError && (
-                              <FieldError>{sendersError}</FieldError>
-                            )}
-                            <FieldDescription>
-                              Connect your own domain, or a personal Gmail
-                              account, on the{" "}
+                          ) : (
+                            <p className="border-t border-border px-3 py-2.5 text-xs text-muted-foreground">
+                              To send to part of your audience, group your
+                              contacts into folders on the{" "}
                               <Link
-                                href="/dashboard/domains"
-                                className="underline underline-offset-2"
+                                href="/dashboard/contacts"
+                                className="text-foreground underline underline-offset-2"
                               >
-                                Domains page
+                                Audience page
                               </Link>
                               .
-                            </FieldDescription>
-                          </Field>
-                          <Field>
-                            <FieldLabel htmlFor="reply-to">
-                              Reply-To{" "}
-                              <span className="font-normal text-muted-foreground">
-                                (optional)
-                              </span>
-                            </FieldLabel>
-                            <Input
-                              id="reply-to"
-                              type="email"
-                              value={replyTo}
-                              onChange={(e) => setReplyTo(e.target.value)}
-                              placeholder="you@example.com"
-                            />
-                            <FieldDescription>
-                              Where replies land, if different from the
-                              sending address above.
-                            </FieldDescription>
-                          </Field>
-                          <SaveCancel
-                            saving={savingSection === "from"}
-                            disabled={!hasDoc}
-                            onSave={saveFrom}
-                            onCancel={() => setOpen(null)}
-                          />
-                        </FieldGroup>
-                      </AccordionContent>
-                    </AccordionItem>
+                            </p>
+                          )}
+                        </div>
+                      ))}
 
-                    {/* Subject */}
-                    <AccordionItem
-                      value="subject"
-                      className={cn(
-                        "border-0 transition-colors duration-200",
-                        open === "subject" ? "bg-muted/40" : "hover:bg-muted/10"
-                      )}
-                    >
-                      <AccordionTrigger className="px-4 py-3.5 hover:no-underline">
-                        <span className="flex min-w-0 items-start gap-3">
-                          <StepCircle done={ready.subject} num={3} active={open === "subject"} />
-                          <span className="min-w-0 text-left">
-                            <span className="block text-sm font-semibold">
-                              Subject
-                            </span>
-                            <span className="mt-0.5 block text-xs">
-                              <span className="font-semibold text-foreground">
-                                {campaign.subject || "No subject yet"}
+                    {canEditAudience && (
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <span className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-expanded={addOneOpen}
+                            onClick={() => setAddOneOpen((v) => !v)}
+                          >
+                            <UserPlusIcon data-icon="inline-start" />
+                            Add one person
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setImportOpen(true)}
+                          >
+                            <UploadIcon data-icon="inline-start" />
+                            Import a file
+                          </Button>
+                        </span>
+                        {!foldersError && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={
+                              everyoneSelected ? addEveryone : addSelectedFolders
+                            }
+                            disabled={addDisabled}
+                          >
+                            {audienceImporting ? (
+                              <Spinner data-icon="inline-start" />
+                            ) : (
+                              <PlusIcon data-icon="inline-start" />
+                            )}
+                            {addLabel}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+
+                    {canEditAudience && addOneOpen && (
+                      <div className="flex flex-col gap-2">
+                        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.7fr)_auto]">
+                          <Input
+                            value={audienceEmail}
+                            onChange={(e) => setAudienceEmail(e.target.value)}
+                            placeholder="email@example.com"
+                            aria-label="Recipient email"
+                            autoFocus
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && audienceEmail.trim())
+                                addAudienceRecipient();
+                            }}
+                          />
+                          <Input
+                            value={audienceName}
+                            onChange={(e) => setAudienceName(e.target.value)}
+                            placeholder="Name (optional)"
+                            aria-label="Recipient name"
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && audienceEmail.trim())
+                                addAudienceRecipient();
+                            }}
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={addAudienceRecipient}
+                            disabled={audienceSaving || !audienceEmail.trim()}
+                          >
+                            {audienceSaving ? (
+                              <Spinner data-icon="inline-start" />
+                            ) : (
+                              <PlusIcon data-icon="inline-start" />
+                            )}
+                            Add
+                          </Button>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          Added to this campaign only. They aren&apos;t saved
+                          to your audience.
+                        </p>
+                      </div>
+                    )}
+
+                    {audienceError && <FieldError>{audienceError}</FieldError>}
+
+                    <div className="flex flex-col gap-1 border-t border-border pt-4 text-xs text-muted-foreground sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                      <span>
+                        Suppressed contacts and your do-not-mail list are
+                        always skipped.
+                      </span>
+                      <span className="shrink-0 tabular-nums">
+                        {recipientCount === null
+                          ? "…"
+                          : `${recipientCount.toLocaleString()} on this campaign`}
+                      </span>
+                    </div>
+
+                    {audienceLoadError ? (
+                      <div className="rounded-lg border border-border">
+                        <ErrorState
+                          className="py-6"
+                          title="Couldn't load this campaign's recipients"
+                          message={audienceLoadError}
+                          onRetry={() => void loadAudience()}
+                        />
+                      </div>
+                    ) : (
+                      recipients.length > 0 && (
+                        <RecipientList
+                          recipients={recipients}
+                          filteredCount={filteredRecipients.length}
+                          pageItems={recipientPageItems}
+                          pageStart={recipientPageStart}
+                          page={safeRecipientPage}
+                          pageCount={recipientPageCount}
+                          query={recipientQuery}
+                          onQueryChange={(q) => {
+                            setRecipientQuery(q);
+                            setRecipientPage(1);
+                          }}
+                          onPageChange={setRecipientPage}
+                          canEdit={canEditAudience}
+                          removingAll={removingAll}
+                          onRemove={removeAudienceRecipient}
+                          onRemoveAll={removeAllRecipients}
+                        />
+                      )
+                    )}
+                  </div>
+                </ChecklistRow>
+
+                {/* From */}
+                <ChecklistRow
+                  title="From"
+                  summary={fromSummary}
+                  done={ready.from}
+                  open={open === "from"}
+                  onOpenChange={toggleRow("from")}
+                >
+                  <FieldGroup className="gap-4">
+                    <Field>
+                      <FieldLabel htmlFor="from-name">From name</FieldLabel>
+                      <Input
+                        id="from-name"
+                        value={fromName}
+                        onChange={(e) => setFromName(e.target.value)}
+                        placeholder="LetterStack"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel>Sending address</FieldLabel>
+                      <div className="flex flex-col gap-2">
+                        {sharedFromEmail && (
+                          <label
+                            className={cn(
+                              "flex cursor-pointer items-center gap-3 rounded-lg border bg-background p-3",
+                              senderSource === "shared"
+                                ? "border-primary"
+                                : "border-border",
+                            )}
+                          >
+                            <input
+                              type="radio"
+                              name="sender-address"
+                              checked={senderSource === "shared"}
+                              onChange={() => setSenderSource("shared")}
+                              className="accent-current"
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-medium">
+                                {sharedFromEmail}
                               </span>
-                              {previewText && (
-                                <span className="text-muted-foreground">
-                                  {" "}
-                                  · {previewText}
+                              <span className="block text-xs text-muted-foreground">
+                                Shared LetterStack address. Works right away.
+                              </span>
+                            </span>
+                          </label>
+                        )}
+                        {senderDomains.map((entry) => (
+                          <label
+                            key={entry.domain}
+                            className={cn(
+                              "flex items-start gap-3 rounded-lg border bg-background p-3",
+                              entry.readyToSend
+                                ? "cursor-pointer"
+                                : "opacity-70",
+                              senderSource === entry.domain
+                                ? "border-primary"
+                                : "border-border",
+                            )}
+                          >
+                            <input
+                              type="radio"
+                              name="sender-address"
+                              checked={senderSource === entry.domain}
+                              disabled={!entry.readyToSend}
+                              onChange={() => setSenderSource(entry.domain)}
+                              className="mt-1 accent-current"
+                            />
+                            <span className="min-w-0 flex-1">
+                              {senderSource === entry.domain ? (
+                                <span className="flex items-center gap-1">
+                                  <Input
+                                    value={customLocal}
+                                    onChange={(e) =>
+                                      setCustomLocal(
+                                        e.target.value
+                                          .toLowerCase()
+                                          .replace(/[^a-z0-9._+-]/g, ""),
+                                      )
+                                    }
+                                    placeholder="hello"
+                                    className="h-8 min-w-0 flex-1"
+                                    aria-label="Sender address name"
+                                  />
+                                  <span className="shrink-0 text-sm text-muted-foreground">
+                                    @{entry.domain}
+                                  </span>
+                                </span>
+                              ) : (
+                                <span className="block truncate text-sm font-medium">
+                                  @{entry.domain}
                                 </span>
                               )}
+                              <span className="mt-1 block text-xs text-muted-foreground">
+                                Your connected domain. Any address name works,
+                                like hello or updates.
+                              </span>
                             </span>
-                          </span>
+                            {!entry.readyToSend && (
+                              <Badge variant="outline">Pending verification</Badge>
+                            )}
+                          </label>
+                        ))}
+                        {mailboxes.map((mailbox) => {
+                          const source = `mailbox:${mailbox.id}`;
+                          return (
+                            <label
+                              key={mailbox.id}
+                              className={cn(
+                                "flex cursor-pointer items-center gap-3 rounded-lg border bg-background p-3",
+                                senderSource === source
+                                  ? "border-primary"
+                                  : "border-border",
+                              )}
+                            >
+                              <input
+                                type="radio"
+                                name="sender-address"
+                                checked={senderSource === source}
+                                onChange={() => setSenderSource(source)}
+                                className="accent-current"
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm font-medium">
+                                  {mailbox.email}
+                                </span>
+                                <span className="block text-xs text-muted-foreground">
+                                  Your Gmail account. Sends as a real Gmail
+                                  message, no domain needed.
+                                </span>
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                      {sendersError && <FieldError>{sendersError}</FieldError>}
+                      <FieldDescription>
+                        Connect your own domain, or a personal Gmail account,
+                        on the{" "}
+                        <Link
+                          href="/dashboard/domains"
+                          className="underline underline-offset-2"
+                        >
+                          Domains page
+                        </Link>
+                        .
+                      </FieldDescription>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="reply-to">
+                        Reply-To{" "}
+                        <span className="font-normal text-muted-foreground">
+                          (optional)
                         </span>
-                      </AccordionTrigger>
-                      {/* h-auto: the ui component pins the measured open height, which clips
-                          content that appears after opening (e.g. the schedule picker) */}
-                      <AccordionContent className="h-auto! px-4 pb-4 pt-1">
-                        <FieldGroup className="gap-4">
-                          <Field>
-                            <FieldLabel htmlFor="subject-line">
-                              Subject line
-                            </FieldLabel>
-                            <Input
-                              id="subject-line"
-                              value={subject}
-                              onChange={(e) => setSubject(e.target.value)}
-                              placeholder="Your monthly update"
-                            />
-                          </Field>
-                          <Field>
-                            <FieldLabel htmlFor="preview-text">
-                              Preview text
-                            </FieldLabel>
-                            <Input
-                              id="preview-text"
-                              value={previewText}
-                              onChange={(e) =>
-                                setPreviewText(e.target.value)
-                              }
-                              placeholder="The short line shown after the subject"
-                            />
-                          </Field>
-                          <SaveCancel
-                            saving={savingSection === "subject"}
-                            disabled={!hasDoc}
-                            onSave={() =>
-                              saveSection("subject", (doc) => {
-                                doc.subject = subject.trim();
-                                doc.settings.previewText =
-                                  previewText.trim();
-                              })
-                            }
-                            onCancel={() => setOpen(null)}
-                          />
-                        </FieldGroup>
-                      </AccordionContent>
-                    </AccordionItem>
+                      </FieldLabel>
+                      <Input
+                        id="reply-to"
+                        type="email"
+                        value={replyTo}
+                        onChange={(e) => setReplyTo(e.target.value)}
+                        placeholder="you@example.com"
+                      />
+                      <FieldDescription>
+                        Where replies land, if different from the sending
+                        address above.
+                      </FieldDescription>
+                    </Field>
+                    <SaveCancel
+                      saving={savingSection === "from"}
+                      disabled={!hasDoc}
+                      onSave={saveFrom}
+                      onCancel={() => setOpen(null)}
+                    />
+                  </FieldGroup>
+                </ChecklistRow>
 
-                    {/* Send time */}
-                    <AccordionItem
-                      value="sendtime"
+                {/* Subject */}
+                <ChecklistRow
+                  title="Subject"
+                  summary={subjectSummary}
+                  done={ready.subject}
+                  open={open === "subject"}
+                  onOpenChange={toggleRow("subject")}
+                >
+                  <FieldGroup className="gap-4">
+                    <Field>
+                      <FieldLabel htmlFor="subject-line">Subject line</FieldLabel>
+                      <Input
+                        id="subject-line"
+                        value={subject}
+                        onChange={(e) => setSubject(e.target.value)}
+                        placeholder="Your monthly update"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="preview-text">Preview text</FieldLabel>
+                      <Input
+                        id="preview-text"
+                        value={previewText}
+                        onChange={(e) => setPreviewText(e.target.value)}
+                        placeholder="The short line shown after the subject"
+                      />
+                    </Field>
+                    <SaveCancel
+                      saving={savingSection === "subject"}
+                      disabled={!hasDoc}
+                      onSave={() =>
+                        saveSection("subject", (doc) => {
+                          doc.subject = subject.trim();
+                          doc.settings.previewText = previewText.trim();
+                        })
+                      }
+                      onCancel={() => setOpen(null)}
+                    />
+                  </FieldGroup>
+                </ChecklistRow>
+
+                {/* Send time */}
+                <ChecklistRow
+                  title="Send time"
+                  summary={sendTimeSummary}
+                  done={ready.sendtime}
+                  open={open === "sendtime"}
+                  onOpenChange={toggleRow("sendtime")}
+                >
+                  <FieldGroup className="gap-3">
+                    <label
                       className={cn(
-                        "border-0 transition-colors duration-200",
-                        open === "sendtime" ? "bg-muted/40" : "hover:bg-muted/10"
+                        "flex items-center gap-3 rounded-lg border bg-background p-3",
+                        isScheduled
+                          ? "cursor-not-allowed opacity-60"
+                          : "cursor-pointer",
+                        sendMode === "now" ? "border-primary" : "border-border",
                       )}
                     >
-                      <AccordionTrigger className="px-4 py-3.5 hover:no-underline">
-                        <span className="flex min-w-0 items-start gap-3">
-                          <StepCircle done={ready.sendtime} num={4} active={open === "sendtime"} />
-                          <span className="min-w-0 text-left">
-                            <span className="block text-sm font-semibold">
-                              Send time
-                            </span>
-                            <span className="mt-0.5 block text-xs font-semibold text-foreground">
-                              {isScheduled && campaign.scheduledAt
-                                ? `Scheduled for ${formatScheduleTime(campaign.scheduledAt)}`
-                                : sendMode === "schedule"
-                                  ? scheduleAt
-                                    ? `Scheduled send · ${formatScheduleTime(new Date(scheduleAt).toISOString())}`
-                                    : "Schedule for later"
-                                  : "Send now"}
-                            </span>
-                          </span>
-                        </span>
-                      </AccordionTrigger>
-                      {/* h-auto: the ui component pins the measured open height, which clips
-                          content that appears after opening (e.g. the schedule picker) */}
-                      <AccordionContent className="h-auto! px-4 pb-4 pt-1">
-                        <FieldGroup className="gap-3">
-                          <label
-                            className={cn(
-                              "flex cursor-pointer items-center gap-3 rounded-lg border p-3",
-                              sendMode === "now"
-                                ? "border-primary bg-primary/5"
-                                : "border-border hover:bg-muted/20",
-                            )}
+                      <input
+                        type="radio"
+                        name="sendtime-mode"
+                        checked={sendMode === "now"}
+                        onChange={() => setSendMode("now")}
+                        disabled={isScheduled}
+                        className="accent-current"
+                      />
+                      <span className="text-sm font-medium">Send now</span>
+                    </label>
+                    <label
+                      className={cn(
+                        "flex cursor-pointer items-center gap-3 rounded-lg border bg-background p-3",
+                        sendMode === "schedule"
+                          ? "border-primary"
+                          : "border-border",
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="sendtime-mode"
+                        checked={sendMode === "schedule"}
+                        onChange={() => setSendMode("schedule")}
+                        className="accent-current"
+                      />
+                      <span className="text-sm font-medium">
+                        Schedule for later
+                      </span>
+                    </label>
+                    {sendMode === "schedule" && (
+                      <Field>
+                        <FieldLabel>Date and time</FieldLabel>
+                        <div className="flex gap-2">
+                          <Popover open={dateOpen} onOpenChange={setDateOpen}>
+                            <PopoverTrigger asChild>
+                              <Button
+                                variant="outline"
+                                className="flex-1 justify-start font-normal"
+                              >
+                                <CalendarIcon data-icon="inline-start" />
+                                {scheduleDate
+                                  ? scheduleDate.toLocaleDateString(undefined, {
+                                      weekday: "short",
+                                      day: "numeric",
+                                      month: "short",
+                                    })
+                                  : "Pick a date"}
+                              </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-auto p-0" align="start">
+                              <Calendar
+                                mode="single"
+                                selected={scheduleDate}
+                                disabled={{ before: new Date() }}
+                                onSelect={(day) => {
+                                  setSchedulePart(day, scheduleTime);
+                                  setDateOpen(false);
+                                }}
+                              />
+                            </PopoverContent>
+                          </Popover>
+                          <Select
+                            value={scheduleTime}
+                            onValueChange={(t) =>
+                              setSchedulePart(scheduleDate, t)
+                            }
                           >
-                            <input
-                              type="radio"
-                              name="sendtime-mode"
-                              checked={sendMode === "now"}
-                              onChange={() => setSendMode("now")}
-                              disabled={isScheduled}
-                              className="accent-current"
-                            />
-                            <span className="text-sm font-medium">
-                              Send now
-                            </span>
-                          </label>
-                          <label
-                            className={cn(
-                              "flex cursor-pointer items-center gap-3 rounded-lg border p-3",
-                              sendMode === "schedule"
-                                ? "border-primary bg-primary/5"
-                                : "border-border hover:bg-muted/20",
-                            )}
+                            <SelectTrigger className="w-32">
+                              <SelectValue placeholder="Time" />
+                            </SelectTrigger>
+                            <SelectContent className="max-h-64">
+                              {TIME_OPTIONS.map((option) => (
+                                <SelectItem
+                                  key={option.value}
+                                  value={option.value}
+                                >
+                                  {option.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <FieldDescription>
+                          Uses your time zone ({localTimeZone()}). Must be at
+                          least a few minutes from now.
+                        </FieldDescription>
+                        {isScheduled && (
+                          <Button
+                            size="sm"
+                            className="self-start"
+                            onClick={scheduleCampaign}
+                            disabled={scheduling || !scheduleAt}
                           >
-                            <input
-                              type="radio"
-                              name="sendtime-mode"
-                              checked={sendMode === "schedule"}
-                              onChange={() => setSendMode("schedule")}
-                              className="accent-current"
-                            />
-                            <span className="text-sm font-medium">
-                              Schedule for later
-                            </span>
-                          </label>
-                          {sendMode === "schedule" && (
-                            <Field>
-                              <FieldLabel>Date &amp; time</FieldLabel>
-                              <div className="flex gap-2">
-                                <Popover
-                                  open={dateOpen}
-                                  onOpenChange={setDateOpen}
-                                >
-                                  <PopoverTrigger asChild>
-                                    <Button
-                                      variant="outline"
-                                      className="flex-1 justify-start font-normal"
-                                    >
-                                      <CalendarIcon data-icon="inline-start" />
-                                      {scheduleDate
-                                        ? scheduleDate.toLocaleDateString(
-                                            undefined,
-                                            {
-                                              weekday: "short",
-                                              day: "numeric",
-                                              month: "short",
-                                            },
-                                          )
-                                        : "Pick a date"}
-                                    </Button>
-                                  </PopoverTrigger>
-                                  <PopoverContent
-                                    className="w-auto p-0"
-                                    align="start"
-                                  >
-                                    <Calendar
-                                      mode="single"
-                                      selected={scheduleDate}
-                                      disabled={{ before: new Date() }}
-                                      onSelect={(day) => {
-                                        setSchedulePart(day, scheduleTime);
-                                        setDateOpen(false);
-                                      }}
-                                    />
-                                  </PopoverContent>
-                                </Popover>
-                                <Select
-                                  value={scheduleTime}
-                                  onValueChange={(t) =>
-                                    setSchedulePart(scheduleDate, t)
-                                  }
-                                >
-                                  <SelectTrigger className="w-32">
-                                    <SelectValue placeholder="Time" />
-                                  </SelectTrigger>
-                                  <SelectContent className="max-h-64">
-                                    {TIME_OPTIONS.map((option) => (
-                                      <SelectItem
-                                        key={option.value}
-                                        value={option.value}
-                                      >
-                                        {option.label}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              </div>
-                              <FieldDescription>
-                                Uses your time zone ({localTimeZone()}). Must
-                                be at least a few minutes from now.
-                              </FieldDescription>
-                              {isScheduled && (
-                                <Button
-                                  size="sm"
-                                  className="self-start"
-                                  onClick={scheduleCampaign}
-                                  disabled={scheduling || !scheduleAt}
-                                >
-                                  {scheduling && (
-                                    <Spinner data-icon="inline-start" />
-                                  )}
-                                  {scheduling
-                                    ? "Updating…"
-                                    : "Update schedule"}
-                                </Button>
-                              )}
-                            </Field>
-                          )}
-                        </FieldGroup>
-                      </AccordionContent>
-                    </AccordionItem>
-                  </Accordion>
+                            {scheduling && <Spinner data-icon="inline-start" />}
+                            {scheduling ? "Updating…" : "Update schedule"}
+                          </Button>
+                        )}
+                      </Field>
+                    )}
+                  </FieldGroup>
+                </ChecklistRow>
 
-                  {/* Static: Content */}
-                  <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3.5">
-                    <StepCircle done={ready.content} num={5} />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium">Content</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        Designed in the editor.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
+                {/* Content: opens the editor, not a panel */}
+                <StaticRow
+                  title="Content"
+                  summary={contentSummary}
+                  done={ready.content}
+                  tone={hasContent && !hasUnsubscribe ? "warning" : undefined}
+                  actions={
+                    <>
                       <Button
-                        variant="outline"
+                        variant="ghost"
                         size="sm"
                         onClick={() => setSwitchOpen(true)}
                       >
-                        <ReplaceIcon data-icon="inline-start" />
                         Switch template
                       </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={editDesign}
-                      >
+                      <Button variant="outline" size="sm" onClick={editDesign}>
                         <Edit3Icon data-icon="inline-start" />
                         Edit design
                       </Button>
-                    </div>
-                  </div>
+                    </>
+                  }
+                />
+              </div>
+            </section>
+          ) : (
+            // ── Sending, sent, failed: read-only details ──
+            <section
+              aria-labelledby="campaign-details-title"
+              className="overflow-hidden rounded-xl border border-border bg-card"
+            >
+              <h2
+                id="campaign-details-title"
+                className="border-b border-border px-4 py-4 text-sm font-semibold sm:px-6"
+              >
+                Campaign details
+              </h2>
+              <div className="divide-y divide-border">
+                <StaticRow
+                  title="To"
+                  summary={
+                    audienceLoadError
+                      ? "Couldn't load recipients"
+                      : recipientCount === null
+                        ? "Loading recipients…"
+                        : `${recipientCount.toLocaleString()} recipient${recipientCount === 1 ? "" : "s"}`
+                  }
+                  done={ready.to}
+                  tone={audienceLoadError ? "warning" : undefined}
+                />
+                <StaticRow title="From" summary={fromSummary} done={ready.from} />
+                <StaticRow
+                  title="Subject"
+                  summary={subjectSummary}
+                  done={ready.subject}
+                />
+                <StaticRow
+                  title="Send time"
+                  summary={
+                    campaign.scheduledAt
+                      ? `Scheduled for ${formatScheduleTime(campaign.scheduledAt)}`
+                      : "Sent right away"
+                  }
+                  done
+                />
+                <StaticRow
+                  title="Content"
+                  summary={contentSummary}
+                  done={ready.content}
+                  tone={hasContent && !hasUnsubscribe ? "warning" : undefined}
+                />
+              </div>
+            </section>
+          )}
 
-                  {/* Static: Unsubscribe */}
-                  <div className="flex items-center gap-3 border-t border-border px-4 py-3.5">
-                    <StepCircle done={ready.unsubscribe} num={6} />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium">Unsubscribe link</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {hasUnsubscribe
-                          ? "Required link present in the email."
-                          : "Add {{unsubscribe_url}} to the email design."}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Static: Test email (recommended, never required) */}
-                  <div className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3.5">
-                    <StepCircle done={ready.test} num={7} />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium">
-                        Test email{" "}
-                        <span className="font-normal text-muted-foreground">
-                          (recommended)
-                        </span>
-                      </p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        {testSent
-                          ? "Test sent. Check it in your inbox before sending."
-                          : "Send yourself a copy to check links, images and layout."}
-                      </p>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setTestOpen(true)}
-                      disabled={!campaign.htmlSnapshot}
-                    >
-                      <FlaskConicalIcon data-icon="inline-start" />
-                      {testSent ? "Send another" : "Send test"}
-                    </Button>
-                  </div>
-
-                  {/* Can't send warning */}
-                  {(!canSend || !ready.sendtime) && (
-                    <div className="border-t border-border p-4">
-                      <Alert>
-                        <AlertDescription>
-                          {audienceLoadError
-                            ? "This campaign's recipients couldn't be loaded, so it can't be sent yet. Retry in the To step."
-                            : !ready.to
-                              ? "Add recipients to this campaign before sending."
-                              : !ready.subject
-                                ? "Add a subject before sending."
-                                : !ready.from
-                                  ? "Set a from name and email before sending."
-                                  : !ready.unsubscribe
-                                    ? "This email has no unsubscribe link, which is required to send."
-                                    : "Pick a date and time in the Send time step to schedule this campaign."}
-                        </AlertDescription>
-                      </Alert>
-                    </div>
-                  )}
-                </>
-              ) : (
-                // ── NON-DRAFT: read-only steps ──
-                <div className="flex flex-col divide-y divide-border">
-                  {[
-                    {
-                      label: "To",
-                      description: audienceLoadError
-                        ? "Couldn't load recipients"
-                        : `${recipientCount?.toLocaleString() ?? "…"} recipient${recipientCount === 1 ? "" : "s"}`,
-                      done: ready.to,
-                    },
-                    {
-                      label: "From",
-                      description:
-                        campaign.fromName && campaign.fromEmail
-                          ? `${campaign.fromName} · ${campaign.fromEmail}`
-                          : "Not set",
-                      done: ready.from,
-                    },
-                    {
-                      label: "Subject",
-                      description: campaign.subject || "No subject",
-                      done: ready.subject,
-                    },
-                    {
-                      label: "Send time",
-                      description: campaign.scheduledAt
-                        ? `Scheduled for ${formatScheduleTime(campaign.scheduledAt)}`
-                        : "Sent immediately",
-                      done: true,
-                    },
-                    {
-                      label: "Content",
-                      description: "HTML snapshot saved",
-                      done: true,
-                    },
-                    {
-                      label: "Unsubscribe",
-                      description: hasUnsubscribe
-                        ? "Required link present"
-                        : "Missing link",
-                      done: hasUnsubscribe,
-                    },
-                  ].map((step, i) => (
-                    <div
-                      key={step.label}
-                      className="flex items-center gap-3 px-4 py-3.5"
-                    >
-                      <StepCircle done={step.done} num={i + 1} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-medium">
-                          {step.label}
-                        </span>
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {step.description}
-                        </span>
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
+          {/* Test email: recommended, never required, never counted */}
+          {isEditable && (
+            <section className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold">Send a test email</h2>
+                <p className="mt-0.5 text-[13px] text-muted-foreground">
+                  {testSent
+                    ? "Test sent. Check it in your inbox before you send."
+                    : "Check links, images and layout in your own inbox first."}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                className="self-start sm:self-auto"
+                onClick={() => setTestOpen(true)}
+                disabled={!campaign.htmlSnapshot}
+              >
+                <FlaskConicalIcon data-icon="inline-start" />
+                {testSent ? "Send another" : "Send test"}
+              </Button>
+            </section>
+          )}
         </div>
 
-        {/* ── RIGHT: Email preview ── */}
+        {/* ── RIGHT: email preview. The white canvas is deliberate in both
+               themes: it is what the email looks like in a mail client.
+               Sticky top = header (57px) + grid gap (20px) - page padding
+               (24px), so it pins level with the checklist's top edge. ── */}
         <div
           className={cn(
-            "min-w-0 lg:flex",
-            mobileView === "preview" ? "flex" : "hidden",
+            "min-w-0 lg:sticky lg:top-[53px] lg:block",
+            mobileView === "preview" ? "block" : "hidden",
           )}
         >
-          <Card className="flex flex-1 flex-col p-0 gap-0">
-            <CardContent className="flex-1 p-0">
-              <div className="overflow-hidden rounded-xl border border-border shadow-sm">
-                {/* Mock email client header */}
-                <div className="border-b border-border bg-muted/40 px-4 py-3">
-                  <div className="flex flex-col gap-1.5">
-                    <div className="flex items-baseline gap-3 text-xs">
-                      <span className="w-12 shrink-0 font-medium text-muted-foreground">
-                        From
-                      </span>
-                      <span className="min-w-0 truncate text-foreground">
-                        {campaign.fromName
-                          ? `${campaign.fromName} <${campaign.fromEmail}>`
-                          : campaign.fromEmail || "—"}
-                      </span>
-                    </div>
-                    <div className="flex items-baseline gap-3 text-xs">
-                      <span className="w-12 shrink-0 font-medium text-muted-foreground">
-                        To
-                      </span>
-                      <span className="text-foreground">
-                        {recipientCount === null
-                          ? "—"
-                          : `${recipientCount.toLocaleString()} recipient${recipientCount === 1 ? "" : "s"}`}
-                      </span>
-                    </div>
-                    <div className="flex items-baseline gap-3 text-xs">
-                      <span className="w-12 shrink-0 font-medium text-muted-foreground">
-                        Subject
-                      </span>
-                      <span className="min-w-0 truncate font-medium text-foreground">
-                        {campaign.subject || "—"}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                {/* Email iframe. The white canvas is deliberate in both
-                    themes: it is what the email looks like in a mail client. */}
-                {campaign.htmlSnapshot ? (
-                  <iframe
-                    title="Email preview"
-                    srcDoc={campaign.htmlSnapshot}
-                    sandbox="allow-same-origin"
-                    className="block h-[70vh] min-h-[420px] w-full bg-white lg:h-[calc(100vh-280px)] lg:min-h-[480px]"
-                  />
-                ) : (
-                  <div className="flex h-[50vh] min-h-[320px] items-center justify-center bg-muted/30 px-6 text-center text-sm text-muted-foreground lg:h-[calc(100vh-280px)] lg:min-h-[480px]">
-                    No email content yet. Design your email in the editor.
-                  </div>
-                )}
+          <div className="overflow-hidden rounded-xl border border-border bg-card">
+            {campaign.htmlSnapshot ? (
+              <iframe
+                title="Email preview"
+                srcDoc={campaign.htmlSnapshot}
+                sandbox="allow-same-origin"
+                className="block h-[70dvh] min-h-[420px] w-full bg-white lg:h-[calc(100dvh-13rem)] lg:min-h-[480px]"
+              />
+            ) : (
+              <div className="flex h-[50dvh] min-h-[320px] items-center justify-center bg-muted/30 px-6 text-center text-sm text-muted-foreground lg:h-[calc(100dvh-13rem)] lg:min-h-[480px]">
+                No email content yet. Design your email in the editor.
               </div>
-            </CardContent>
-          </Card>
+            )}
+          </div>
         </div>
       </div>
 
@@ -2214,7 +1960,7 @@ export function CampaignDetail({
               <SelectValue placeholder="Choose a template" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="blank">Blank — start from scratch</SelectItem>
+              <SelectItem value="blank">Blank (start from scratch)</SelectItem>
               <SelectGroup>
                 <SelectLabel>LetterStack templates</SelectLabel>
                 {PREBUILT_TEMPLATES.map((template) => (
@@ -2317,25 +2063,143 @@ function localTimeZone() {
   }
 }
 
-function StepCircle({ done, num, active }: { done: boolean; num: number; active?: boolean }) {
-  if (done) {
-    return (
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white transition-colors duration-200 dark:bg-emerald-500 dark:text-emerald-950">
-        <CheckIcon className="size-4 stroke-[3]" />
-      </span>
-    );
-  }
-  if (active) {
-    return (
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground text-background font-bold text-xs transition-colors duration-200">
-        {num}
-      </span>
-    );
-  }
+/** "a", "a and b", "a, b and c" */
+function joinWithAnd(items: string[]) {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+function RecipientList({
+  recipients,
+  filteredCount,
+  pageItems,
+  pageStart,
+  page,
+  pageCount,
+  query,
+  onQueryChange,
+  onPageChange,
+  canEdit,
+  removingAll,
+  onRemove,
+  onRemoveAll,
+}: {
+  recipients: CampaignRecipient[];
+  filteredCount: number;
+  pageItems: CampaignRecipient[];
+  pageStart: number;
+  page: number;
+  pageCount: number;
+  query: string;
+  onQueryChange: (query: string) => void;
+  onPageChange: (page: number) => void;
+  canEdit: boolean;
+  removingAll: boolean;
+  onRemove: (id: string) => void;
+  onRemoveAll: () => void;
+}) {
   return (
-    <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-muted-foreground font-semibold text-xs transition-colors duration-200">
-      {num}
-    </span>
+    <div className="flex flex-col gap-2">
+      {(recipients.length > RECIPIENT_PAGE_SIZE || canEdit) && (
+        <div className="flex items-center gap-2">
+          {recipients.length > RECIPIENT_PAGE_SIZE && (
+            <div className="relative min-w-0 flex-1">
+              <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={query}
+                onChange={(e) => onQueryChange(e.target.value)}
+                placeholder="Search recipients…"
+                aria-label="Search recipients"
+                className="pl-8"
+              />
+            </div>
+          )}
+          {canEdit && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="ml-auto text-destructive hover:text-destructive"
+              onClick={onRemoveAll}
+              disabled={removingAll}
+            >
+              {removingAll ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <Trash2Icon data-icon="inline-start" />
+              )}
+              Remove all
+            </Button>
+          )}
+        </div>
+      )}
+      <div className="overflow-hidden rounded-lg border border-border bg-background">
+        {pageItems.length > 0 ? (
+          <div className="max-h-80 divide-y divide-border overflow-y-auto">
+            {pageItems.map((r) => (
+              <div
+                key={r.id}
+                className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">
+                    {r.name || r.email.split("@")[0]}
+                  </span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {r.email}
+                  </span>
+                </span>
+                {canEdit && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => onRemove(r.id)}
+                    aria-label={`Remove ${r.email}`}
+                    title="Remove recipient"
+                  >
+                    <Trash2Icon />
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="px-3 py-6 text-center text-sm text-muted-foreground">
+            No recipients match that search.
+          </div>
+        )}
+      </div>
+      {filteredCount > RECIPIENT_PAGE_SIZE && (
+        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="tabular-nums">
+            {(pageStart + 1).toLocaleString()} to{" "}
+            {(pageStart + pageItems.length).toLocaleString()} of{" "}
+            {filteredCount.toLocaleString()}
+          </span>
+          <span className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onPageChange(Math.max(1, page - 1))}
+              disabled={page <= 1}
+            >
+              Previous
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onPageChange(Math.min(pageCount, page + 1))}
+              disabled={page >= pageCount}
+            >
+              Next
+            </Button>
+          </span>
+        </div>
+      )}
+    </div>
   );
 }
 
