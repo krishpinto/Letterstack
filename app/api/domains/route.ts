@@ -29,7 +29,6 @@ import {
 } from "@/lib/send/domain-identity";
 import { decideAddIdentity, isPlatformDomain } from "@/lib/send/domain-ownership";
 import { baseSendingDomain } from "@/lib/send/sender-identity";
-import { getSharedSender } from "@/db/shared-sender";
 
 export const runtime = "nodejs";
 
@@ -97,14 +96,9 @@ async function domainsPayload(organizationId: string) {
     }),
   );
 
-  // The workspace's own address on the shared domain once it has claimed
-  // one, else the platform default. Every sender picker reads this field.
-  const shared = await getSharedSender(organizationId);
-
   return {
     ok: true,
-    sharedFromEmail: shared?.address || (process.env.MAIL_FROM ?? ""),
-    sharedFromIsOwn: Boolean(shared?.ownAddress),
+    sharedFromEmail: process.env.MAIL_FROM ?? "",
     limit,
     domains,
   };
