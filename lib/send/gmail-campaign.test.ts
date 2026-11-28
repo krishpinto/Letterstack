@@ -13,6 +13,7 @@ vi.mock("@/db/connected-mailboxes", () => ({
   releaseMailboxQuota: vi.fn(),
 }));
 vi.mock("@/db/campaigns", () => ({ holdCampaign: vi.fn(), clearCampaignHold: vi.fn() }));
+vi.mock("@/lib/notifications/campaign-notifications", () => ({ notifyCampaignPaused: vi.fn() }));
 vi.mock("@/db/organizations", () => ({ releaseSendQuota: vi.fn() }));
 vi.mock("./gmail-auth", () => ({
   getValidAccessToken: vi.fn(),
@@ -39,6 +40,7 @@ import {
 import { isSuppressedForOrganization } from "@/db/suppression";
 import { getMailbox, markMailboxError, pauseMailboxUntil } from "@/db/connected-mailboxes";
 import { clearCampaignHold, holdCampaign } from "@/db/campaigns";
+import { notifyCampaignPaused } from "@/lib/notifications/campaign-notifications";
 import { getValidAccessToken, MailboxReauthRequiredError } from "./gmail-auth";
 import { sendGmailMessage } from "./gmail";
 import { publishQstashJSON } from "./qstash";
@@ -159,6 +161,26 @@ describe("sendGmailChunk", () => {
     expect(finishCampaignRecipient).not.toHaveBeenCalled();
     expect(returnCampaignRecipientToPending).toHaveBeenCalledTimes(1);
     expect(holdCampaign).toHaveBeenCalledWith("c1", "reconnect", null);
+  });
+
+  it("tells the owner once, when the campaign first pauses for reconnect", async () => {
+    vi.mocked(getValidAccessToken).mockRejectedValue(new MailboxReauthRequiredError("m1"));
+    vi.mocked(holdCampaign).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    await run(payload);
+    await run(payload);
+
+    expect(notifyCampaignPaused).toHaveBeenCalledTimes(1);
+    expect(notifyCampaignPaused).toHaveBeenCalledWith("c1", expect.stringContaining("Reconnect"));
+  });
+
+  it("does not mail the owner for Gmail's sending limit", async () => {
+    vi.mocked(sendGmailMessage).mockRejectedValue(gmailError(429, "User-rate limit exceeded (Mail sending)"));
+    vi.mocked(holdCampaign).mockResolvedValue(true);
+
+    await run(payload);
+
+    expect(notifyCampaignPaused).not.toHaveBeenCalled();
   });
 
   it("marks the mailbox when the send permission is missing", async () => {

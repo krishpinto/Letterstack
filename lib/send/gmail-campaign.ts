@@ -12,6 +12,7 @@ import {
   releaseMailboxQuota,
 } from "@/db/connected-mailboxes";
 import { releaseSendQuota } from "@/db/organizations";
+import { notifyCampaignPaused } from "@/lib/notifications/campaign-notifications";
 import { getValidAccessToken, MailboxReauthRequiredError } from "./gmail-auth";
 import { sendGmailMessage } from "./gmail";
 import { classifyGmailError, mailboxErrorMessage, type GmailErrorVerdict } from "./gmail-errors";
@@ -343,7 +344,11 @@ export async function sendGmailChunk(payload: GmailRunPayload) {
   const campaignId = payload.campaignId;
   let continued = false;
   if (campaignId && result.halt?.kind === "reconnect") {
-    await holdCampaign(campaignId, "reconnect", null);
+    // Awaited: a serverless function can freeze the moment it returns. The
+    // call swallows its own errors.
+    if (await holdCampaign(campaignId, "reconnect", null)) {
+      await notifyCampaignPaused(campaignId, result.halt.message);
+    }
   } else if (campaignId && result.halt?.kind === "quota") {
     await holdCampaign(campaignId, "quota", new Date(result.halt.until));
     await publishGmailMessage({ ...payload, campaignId, offset, dispatchKey }, result.halt.until);

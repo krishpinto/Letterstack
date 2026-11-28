@@ -196,6 +196,57 @@ export async function notifyCampaignFailed(campaignId: string, reason: string): 
 }
 
 /**
+ * "Your campaign is paused: reconnect Gmail."
+ *
+ * Sent when a Gmail campaign stops partway because its account lost access
+ * (revoked, password changed, permission missing, account suspended). The
+ * campaign stays "sending" with its unsent recipients pending, so nothing
+ * else would ever tell its owner. Call it only when holdCampaign reports it
+ * made the move, so a QStash redelivery cannot mail twice. A pause for
+ * Gmail's sending limit does not mail: it carries on by itself.
+ */
+export async function notifyCampaignPaused(campaignId: string, reason: string): Promise<void> {
+  try {
+    const [row] = await db
+      .select({
+        name: campaigns.name,
+        subject: campaigns.subject,
+        organizationId: campaigns.organizationId,
+        organizationName: organizations.name,
+      })
+      .from(campaigns)
+      .innerJoin(organizations, eq(campaigns.organizationId, organizations.id))
+      .where(eq(campaigns.id, campaignId))
+      .limit(1);
+
+    if (!row) return;
+
+    const progress = await campaignProgress(campaignId);
+    const link = `${appBaseUrl()}/dashboard/campaigns/${campaignId}`;
+
+    await fanOut(row.organizationId, "campaignFinished", () => {
+      const email = renderNotificationEmail({
+        heading: `${row.name} is paused`,
+        lead: row.subject,
+        subhead: row.organizationName,
+        facts: [
+          ["Sent", progress.sent.toLocaleString()],
+          ["Waiting", (progress.pending + (progress.sending ?? 0)).toLocaleString()],
+        ],
+        note:
+          `${reason} Reconnect the Gmail account under Domains, then press Resume on the campaign. ` +
+          `Nobody who already got it is sent it again.`,
+        action: { label: "Open the campaign", href: link },
+        footer: "Turn these off in Settings, Notifications.",
+      });
+      return { subject: `${row.name} is paused: reconnect Gmail`, ...email };
+    });
+  } catch (error) {
+    console.error("[notify] campaign paused notification failed", error);
+  }
+}
+
+/**
  * "This campaign's bounce rate is a problem."
  *
  * Called from the SES webhook after a Bounce or Complaint is recorded, which
