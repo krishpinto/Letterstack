@@ -65,6 +65,7 @@ export function ConfirmSendDialog({
   scheduledAt,
   organizationId,
   viaGmail,
+  gmailSchedule,
   testSent,
   onSendTest,
   onConfirm,
@@ -83,6 +84,8 @@ export function ConfirmSendDialog({
   scheduledAt?: string | null;
   organizationId?: string;
   viaGmail: boolean;
+  /** For a Gmail send: how it goes out over the account's daily cap. */
+  gmailSchedule?: string | null;
   testSent: boolean;
   onSendTest: () => void;
   onConfirm: () => void;
@@ -186,7 +189,8 @@ export function ConfirmSendDialog({
                   )}
                   {viaGmail && (
                     <span className="mt-1 block text-xs text-muted-foreground">
-                      Also counts towards this Gmail account&apos;s daily sending limit.
+                      {gmailSchedule ??
+                        "Also counts towards this Gmail account's daily sending limit."}
                     </span>
                   )}
                 </dd>
