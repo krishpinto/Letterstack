@@ -4,9 +4,14 @@ Copyright 2026 Krish Pinto
 This product includes software developed as part of the LetterStack
 email campaign platform (https://letterstack.site).
 
-Licensed under the Apache License, Version 2.0. See LICENSE for the full
-terms.
+Licensed under the GNU Affero General Public License, version 3 only
+(AGPL-3.0-only). See LICENSE for the full terms.
+
+Versions of this repository published before the change to AGPL-3.0 were
+released under the Apache License, Version 2.0, and remain available
+under those terms. Code contributed under the Apache License keeps its
+original notices.
 
 "LetterStack" and the LetterStack logo are trademarks of the project's
-authors. The Apache License grants copyright and patent rights; it does
-not grant permission to use these marks (see section 6 of the License).
+authors. The license grants rights to the code; it does not grant
+permission to use these marks.

@@ -7,7 +7,7 @@ Block-based editor, email-safe HTML, delivery through Amazon SES from your own d
 
 [Website](https://letterstack.site) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Report a bug](https://github.com/krishpinto/Letterstack/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/krishpinto/Letterstack/issues/new?template=feature_request.yml)
 
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Checks](https://github.com/krishpinto/Letterstack/actions/workflows/checks.yml/badge.svg)](https://github.com/krishpinto/Letterstack/actions/workflows/checks.yml)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black.svg)](https://nextjs.org)
 
@@ -242,8 +242,13 @@ Please do not open public issues for security problems. See
 
 ## License
 
-[Apache 2.0](LICENSE). "LetterStack" and its logo are trademarks and are not
-granted by the licence — see section 6 and [NOTICE](NOTICE).
+[AGPL-3.0](LICENSE). You can use, modify and self-host LetterStack. If you
+run a modified version as a service that other people use over a network,
+you must offer them the source code of your version under the same license.
+
+Versions published before the switch to AGPL-3.0 stay available under
+Apache 2.0. "LetterStack" and its logo are trademarks and are not granted
+by the license. See [NOTICE](NOTICE).
 
 If you would rather not run SES, DKIM and a queue yourself,
 [letterstack.site](https://letterstack.site) is the hosted version.
