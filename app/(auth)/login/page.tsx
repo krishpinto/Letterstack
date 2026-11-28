@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
+import { useGoogleSignIn } from "@/lib/google-sign-in";
 import { safeCallbackPath } from "@/lib/safe-redirect";
 
 // Mirrors GOOGLE_AUTH_ENABLED in lib/auth.ts.
@@ -62,6 +63,7 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const google = useGoogleSignIn();
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -212,8 +214,10 @@ function LoginForm() {
                         variant="outline"
                         className="w-full"
                         type="button"
-                        onClick={() => signIn("google", { callbackUrl: callbackPath ?? "/dashboard" })}
+                        disabled={google.pending}
+                        onClick={() => google.start(callbackPath ?? "/dashboard")}
                       >
+                        {google.pending && <Spinner data-icon="inline-start" />}
                         Continue with Google
                       </Button>
                     )}

@@ -31,6 +31,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { MIN_PASSWORD_LENGTH } from "@/lib/auth-rules";
+import { useGoogleSignIn } from "@/lib/google-sign-in";
 import { safeCallbackPath } from "@/lib/safe-redirect";
 
 // Mirrors GOOGLE_AUTH_ENABLED in lib/auth.ts.
@@ -60,6 +61,7 @@ function SignupForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const google = useGoogleSignIn();
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -236,8 +238,10 @@ function SignupForm() {
                         variant="outline"
                         className="w-full"
                         type="button"
-                        onClick={() => signIn("google", { callbackUrl: googleCallback })}
+                        disabled={google.pending}
+                        onClick={() => google.start(googleCallback)}
                       >
+                        {google.pending && <Spinner data-icon="inline-start" />}
                         Continue with Google
                       </Button>
                     )}
