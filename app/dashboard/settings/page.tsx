@@ -107,6 +107,7 @@ export default async function SettingsPage({
         sending={{
           defaults: senderDefaults,
           sharedFromEmail: sharedSender?.address || (process.env.MAIL_FROM ?? ""),
+          sharedFromIsOwn: Boolean(sharedSender?.ownAddress),
           // Split here rather than in the panel so the panel never has to
           // know that "verified" is stored as a nullable timestamp.
           verifiedDomains: domains.filter((d) => d.verifiedAt).map((d) => d.domain),
