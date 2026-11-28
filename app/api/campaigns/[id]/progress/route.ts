@@ -4,6 +4,7 @@
 import { NextResponse } from "next/server";
 import { getCampaignForUser } from "@/db/campaigns";
 import { campaignProgress } from "@/db/campaign-recipients";
+import { getMailbox } from "@/db/connected-mailboxes";
 import { currentUserId } from "@/lib/auth-helpers";
 
 export const runtime = "nodejs";
@@ -20,7 +21,10 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
     if (!campaign) {
       return NextResponse.json({ ok: false, error: "Campaign not found" }, { status: 404 });
     }
-    const progress = await campaignProgress(id);
+    const [progress, mailbox] = await Promise.all([
+      campaignProgress(id),
+      campaign.senderType === "mailbox" && campaign.mailboxId ? getMailbox(campaign.mailboxId) : null,
+    ]);
     return NextResponse.json({
       ok: true,
       campaign: {
@@ -31,6 +35,12 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
         // Set when status is "failed": why, in words for the owner.
         failureReason: campaign.failureReason,
         senderType: campaign.senderType,
+        // Set while a sending Gmail campaign is paused: "reconnect" (its
+        // account lost access) or "quota" (Gmail's limit, until holdUntil).
+        holdReason: campaign.holdReason,
+        holdUntil: campaign.holdUntil,
+        // So the page can tell "reconnect first" from "ready to resume".
+        mailbox: mailbox ? { email: mailbox.email, status: mailbox.status } : null,
       },
       progress,
     });

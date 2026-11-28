@@ -93,6 +93,11 @@ export type CampaignData = {
   scheduledAt?: string | null;
   /** Set by the send pipeline when status is "failed". */
   failureReason?: string | null;
+  /** Why a sending Gmail campaign is paused. See db/schema.ts campaigns. */
+  holdReason?: "reconnect" | "quota" | null;
+  holdUntil?: string | null;
+  /** The connected Gmail account, for a Gmail campaign. */
+  mailbox?: { email: string; status: string } | null;
   htmlSnapshot: string;
   document: EmailDocument | null;
 };
@@ -1129,6 +1134,52 @@ export function CampaignDetail({
         </Alert>
       )}
 
+      {/* ── Gmail paused the send ── */}
+      {campaign.status === "sending" && campaign.holdReason === "reconnect" && (
+        <Alert variant="destructive">
+          <CircleAlertIcon />
+          <AlertTitle>Paused: reconnect Gmail</AlertTitle>
+          <AlertDescription>
+            <p>
+              {campaign.mailbox?.status === "active"
+                ? `${campaign.mailbox.email} is connected again. Press Resume to send to the ${progressRemaining.toLocaleString()} recipients still waiting.`
+                : `${campaign.mailbox?.email ?? "The Gmail account"} lost access, so sending stopped. ${progressRemaining.toLocaleString()} recipients are waiting. Reconnect the account, then press Resume.`}{" "}
+              Nobody who already got this email is sent it again.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {campaign.mailbox?.status !== "active" && (
+                <Button size="sm" variant="outline" asChild>
+                  <a href="/api/senders/gmail/connect">Reconnect Gmail</a>
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant={campaign.mailbox?.status === "active" ? "default" : "outline"}
+                onClick={() => setConfirmIntent("resume")}
+                disabled={sending || campaign.mailbox?.status !== "active"}
+              >
+                {sending && <Spinner data-icon="inline-start" />}
+                {sending ? "Resuming…" : "Resume send"}
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
+      {campaign.status === "sending" && campaign.holdReason === "quota" && (
+        <Alert>
+          <CalendarClockIcon data-icon="inline-start" />
+          <AlertTitle>Paused by Gmail&apos;s sending limit</AlertTitle>
+          <AlertDescription>
+            {campaign.mailbox?.email ?? "This Gmail account"} reached Gmail&apos;s own
+            limit for now.{" "}
+            {campaign.holdUntil
+              ? <>Sending carries on by itself at <span className="font-medium text-foreground">{formatWithTimeZone(campaign.holdUntil)}</span>. </>
+              : "Sending carries on by itself once Gmail allows it. "}
+            You don&apos;t need to do anything.
+          </AlertDescription>
+        </Alert>
+      )}
+
       {/* ── Send progress bar: live sends only. Finished campaigns show
              their numbers in analytics, not a stuck 100% bar ── */}
       {!isEditable && !isFailed && progress && !isFinished && (
@@ -1151,7 +1202,7 @@ export function CampaignDetail({
                 Can&apos;t get the latest progress ({pollError}). Retrying…
               </p>
             )}
-            {stalled && (
+            {stalled && !campaign.holdReason && (
               <div className="flex flex-col gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 sm:flex-row sm:items-center sm:justify-between dark:text-amber-300">
                 <span>
                   Nothing has been sent for over{" "}
