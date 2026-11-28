@@ -117,7 +117,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     apiRequestsPerMonth: 50_000,
     signupForms: Number.POSITIVE_INFINITY,
     rank: 2,
-    blurb: "For orgs sending to a larger list, more than once a month.",
+    blurb: "For workspaces sending to a larger list, more than once a month.",
     monthlyPrice: 2_500,
     yearlyPrice: 25_000,
     extras: [

@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "./client";
 import { getDefaultOrganizationForUser } from "./organizations";
 import { campaigns, emailEvents, suppressedEmails } from "./schema";
@@ -74,6 +74,26 @@ export async function campaignEngagement(campaignId: string): Promise<CampaignEn
     .groupBy(emailEvents.type);
 
   return foldEngagement(rows);
+}
+
+/**
+ * Addresses SES reported as a bounce or complaint for this one campaign,
+ * lowercased. The campaign report marks these recipients "bounced". The
+ * workspace suppression list is the wrong source for that: it holds every
+ * address that ever bounced on any campaign.
+ */
+export async function campaignBouncedEmails(campaignId: string): Promise<Set<string>> {
+  const rows = await db
+    .selectDistinct({ email: emailEvents.email })
+    .from(emailEvents)
+    .where(
+      and(
+        eq(emailEvents.campaignId, campaignId),
+        inArray(emailEvents.type, ["Bounce", "Complaint"]),
+      ),
+    );
+
+  return new Set(rows.map((row) => row.email.toLowerCase()));
 }
 
 export async function engagementByOrganization(

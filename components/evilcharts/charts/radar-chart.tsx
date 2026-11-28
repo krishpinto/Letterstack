@@ -326,13 +326,15 @@ type TooltipProps = {
   variant?: TooltipVariant; // visual style of the tooltip surface
   roundness?: TooltipRoundness; // border-radius of the tooltip
   defaultIndex?: number; // data index shown by default with no hover
+  // heading text, e.g. a full name when the angle axis is keyed by an id
+  labelFormatter?: ComponentProps<typeof ChartTooltipContent>["labelFormatter"];
 };
 
 /**
  * The hover tooltip. Reads the chart's selection from context so its content
  * dims unselected series. Hidden automatically while the chart is loading.
  */
-export function Tooltip({ variant, roundness, defaultIndex }: TooltipProps) {
+export function Tooltip({ variant, roundness, defaultIndex, labelFormatter }: TooltipProps) {
   const { isLoading, selectedDataKey } = useRadarChart();
 
   if (isLoading) return null;
@@ -342,7 +344,12 @@ export function Tooltip({ variant, roundness, defaultIndex }: TooltipProps) {
       defaultIndex={defaultIndex}
       cursor={false}
       content={
-        <ChartTooltipContent selected={selectedDataKey} roundness={roundness} variant={variant} />
+        <ChartTooltipContent
+          selected={selectedDataKey}
+          roundness={roundness}
+          variant={variant}
+          labelFormatter={labelFormatter}
+        />
       }
     />
   );
