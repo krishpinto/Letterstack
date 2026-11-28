@@ -25,12 +25,11 @@ import {
   type PrebuiltTemplate,
   type TemplateCategory,
 } from "@/lib/email/templates";
+import { STORAGE_KEY, type EmailDocument } from "@/lib/email/document";
 import {
-  normalizeDocument,
-  STORAGE_KEY,
-  type EmailDocument,
-} from "@/lib/email/document";
-import { compileEmailDocument } from "@/lib/email/compiler";
+  SavedTemplateThumb,
+  TemplateThumb,
+} from "@/components/email-thumbnail";
 import { confirmDialog, promptDialog } from "@/components/app-dialogs";
 import {
   DataState,
@@ -560,61 +559,6 @@ function TemplateCard({
       </div>
     </div>
   );
-}
-
-/**
- * Live thumbnail, Resend-style: the compiled email renders as a white sheet
- * that peeks in from the top of the tile with side margins and is cropped at
- * the bottom — only the top of the email shows. Real compiled HTML in a
- * sandboxed iframe, no screenshot pipeline. Inert to the page so clicking
- * the card still works.
- */
-function HtmlThumb({ html, title }: { html: string; title: string }) {
-  return (
-    <div className="pointer-events-none relative aspect-[16/11] w-full select-none">
-      <div className="absolute inset-x-8 top-7 bottom-0 overflow-hidden rounded-t-md bg-white shadow-[0_8px_32px_rgba(0,0,0,0.35)]">
-        <iframe
-          title={`Preview of ${title}`}
-          srcDoc={html}
-          sandbox=""
-          scrolling="no"
-          tabIndex={-1}
-          aria-hidden
-          className="absolute left-0 top-0 origin-top-left border-0"
-          style={{ width: "250%", height: "800%", transform: "scale(0.4)" }}
-        />
-      </div>
-    </div>
-  );
-}
-
-function TemplateThumb({ template }: { template: PrebuiltTemplate }) {
-  const html = useMemo(
-    () => compileEmailDocument(template.build()).html,
-    [template],
-  );
-
-  return <HtmlThumb html={html} title={template.title} />;
-}
-
-function SavedTemplateThumb({ template }: { template: SavedTemplate }) {
-  const html = useMemo(() => {
-    if (!template.document) return null;
-    try {
-      return compileEmailDocument(normalizeDocument(template.document)).html;
-    } catch {
-      return null; // partial/legacy document — fall back to the empty state
-    }
-  }, [template.document]);
-
-  if (!html) {
-    return (
-      <div className="flex aspect-[16/11] w-full items-center justify-center">
-        <MailIcon className="size-8 text-muted-foreground/40" />
-      </div>
-    );
-  }
-  return <HtmlThumb html={html} title={template.name} />;
 }
 
 function SavedTemplateCard({

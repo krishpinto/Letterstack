@@ -16,7 +16,6 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 
-import { PREBUILT_TEMPLATES } from "@/lib/email/templates";
 import { onOrganizationChanged } from "@/lib/dashboard-events";
 import { errorMessage, fetchJson } from "@/lib/fetch-json";
 import { paginationRange } from "@/lib/pagination";
@@ -25,6 +24,12 @@ import { confirmDialog } from "@/components/app-dialogs";
 import { ErrorState, useAsyncData } from "@/components/data-state";
 import { toast } from "@/components/toast";
 import { SelectionPill } from "@/components/selection-pill";
+import {
+  BLANK_TEMPLATE_ID,
+  TemplatePicker,
+  templateOptionName,
+  type SavedTemplateOption,
+} from "@/components/dashboard/template-picker";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -64,9 +69,7 @@ import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -934,7 +937,7 @@ function CreateCampaignDialog({
     [],
   );
   const [name, setName] = useState(defaultName);
-  const [templateId, setTemplateId] = useState("blank");
+  const [templateId, setTemplateId] = useState(BLANK_TEMPLATE_ID);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -948,7 +951,7 @@ function CreateCampaignDialog({
   const [senderSource, setSenderSource] = useState("shared");
   const [customLocal, setCustomLocal] = useState("");
   const [savedTemplates, setSavedTemplates] = useState<
-    { id: string; name: string }[]
+    SavedTemplateOption[]
   >([]);
   // Option lists that failed to load. The dialog still works (shared sender,
   // built-in templates), but says what is missing instead of hiding it.
@@ -962,11 +965,17 @@ function CreateCampaignDialog({
       if (cancelled) return;
       setOptionErrors((current) => [...current, `${what}: ${errorMessage(error)}`]);
     };
-    fetchJson<{ templates?: { id: string; name: string }[] }>("/api/templates")
+    // The list route returns whole rows, document included, so the picker
+    // can draw live thumbnails without a request per template.
+    fetchJson<{ templates?: SavedTemplateOption[] }>("/api/templates")
       .then((data) => {
         if (cancelled) return;
         setSavedTemplates(
-          (data.templates ?? []).map((t) => ({ id: t.id, name: t.name })),
+          (data.templates ?? []).map((t) => ({
+            id: t.id,
+            name: t.name,
+            document: t.document ?? null,
+          })),
         );
       })
       .catch(noteError("Your saved templates couldn't be loaded"));
@@ -1015,7 +1024,7 @@ function CreateCampaignDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="sm:max-w-lg">
+      <DialogPopup className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Create a new email</DialogTitle>
           <DialogDescription>
@@ -1026,117 +1035,73 @@ function CreateCampaignDialog({
 
         <DialogPanel>
         <FieldGroup className="gap-5">
-          <Field>
-            <FieldLabel>Type</FieldLabel>
-            <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/40 p-3">
-              <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-background text-muted-foreground">
-                <MailIcon className="size-4" />
-              </span>
-              <span>
-                <span className="block text-sm font-medium">Regular email</span>
-                <FieldDescription>
-                  Design an on-brand email to promote a product, announce an
-                  event, or share news.
-                </FieldDescription>
-              </span>
-            </div>
-          </Field>
+          <div className="grid gap-5 sm:grid-cols-2 sm:items-start sm:gap-3">
+            <Field>
+              <FieldLabel htmlFor="campaign-name">Internal name</FieldLabel>
+              <Input
+                id="campaign-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </Field>
 
-          <Field>
-            <FieldLabel htmlFor="campaign-name">Internal name</FieldLabel>
-            <Input
-              id="campaign-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </Field>
-
-          <Field>
-            <FieldLabel htmlFor="campaign-sender">Send from</FieldLabel>
-            <Select value={senderSource} onValueChange={setSenderSource}>
-              <SelectTrigger id="campaign-sender" className="w-full">
-                <SelectValue placeholder="Choose a sender" />
-              </SelectTrigger>
-              <SelectContent
-                position="popper"
-                className={DROPDOWN_CONTENT_CLASS}
-                onEscapeKeyDown={keepDialogOpenOnEscape}
-              >
-                <SelectItem value="shared">
-                  {sharedFromEmail || "Shared LetterStack address"} (shared)
-                </SelectItem>
-                {domains.map((entry) => (
-                  <SelectItem
-                    key={entry.domain}
-                    value={entry.domain}
-                    disabled={!entry.readyToSend}
-                  >
-                    {entry.domain} (your domain
-                    {entry.readyToSend ? "" : ", pending verification"})
+            <Field className="min-w-0">
+              <FieldLabel htmlFor="campaign-sender">Send from</FieldLabel>
+              <Select value={senderSource} onValueChange={setSenderSource}>
+                <SelectTrigger id="campaign-sender" className="w-full">
+                  <SelectValue placeholder="Choose a sender" />
+                </SelectTrigger>
+                <SelectContent
+                  position="popper"
+                  className={DROPDOWN_CONTENT_CLASS}
+                  onEscapeKeyDown={keepDialogOpenOnEscape}
+                >
+                  <SelectItem value="shared">
+                    {sharedFromEmail || "Shared LetterStack address"} (shared)
                   </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {senderSource !== "shared" && (
-              <div className="flex items-center gap-1">
-                <Input
-                  value={customLocal}
-                  onChange={(event) =>
-                    setCustomLocal(
-                      event.target.value.toLowerCase().replace(/[^a-z0-9._+-]/g, ""),
-                    )
-                  }
-                  placeholder="hello"
-                  className="min-w-0 flex-1"
-                  aria-label="Sender address name"
-                />
-                <span className="shrink-0 text-sm text-muted-foreground">
-                  @{senderSource}
-                </span>
-              </div>
-            )}
-            <FieldDescription>
-              {domains.length > 0
-                ? "Pick any address name on your domain, like updates, applications or hello."
-                : "Connect your own domain on the Domains page to send from a branded address."}
-            </FieldDescription>
-          </Field>
-
-          <Field>
-            <FieldLabel htmlFor="campaign-template">Start from</FieldLabel>
-            <Select value={templateId} onValueChange={setTemplateId}>
-              <SelectTrigger id="campaign-template" className="w-full">
-                <SelectValue placeholder="Choose a starting point" />
-              </SelectTrigger>
-              <SelectContent
-                position="popper"
-                className={DROPDOWN_CONTENT_CLASS}
-                onEscapeKeyDown={keepDialogOpenOnEscape}
-              >
-                <SelectGroup>
-                  <SelectItem value="blank">Blank (start from scratch)</SelectItem>
-                </SelectGroup>
-                <SelectGroup>
-                  <SelectLabel>LetterStack templates</SelectLabel>
-                  {PREBUILT_TEMPLATES.map((template) => (
-                    <SelectItem key={template.id} value={template.id}>
-                      {template.title}
+                  {domains.map((entry) => (
+                    <SelectItem
+                      key={entry.domain}
+                      value={entry.domain}
+                      disabled={!entry.readyToSend}
+                    >
+                      {entry.domain} (your domain
+                      {entry.readyToSend ? "" : ", pending verification"})
                     </SelectItem>
                   ))}
-                </SelectGroup>
-                {savedTemplates.length > 0 && (
-                  <SelectGroup>
-                    <SelectLabel>Your templates</SelectLabel>
-                    {savedTemplates.map((template) => (
-                      <SelectItem key={template.id} value={template.id}>
-                        {template.name}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                )}
-              </SelectContent>
-            </Select>
-          </Field>
+                </SelectContent>
+              </Select>
+              {senderSource !== "shared" && (
+                <div className="flex items-center gap-1">
+                  <Input
+                    value={customLocal}
+                    onChange={(event) =>
+                      setCustomLocal(
+                        event.target.value.toLowerCase().replace(/[^a-z0-9._+-]/g, ""),
+                      )
+                    }
+                    placeholder="hello"
+                    className="min-w-20 flex-1"
+                    aria-label="Sender address name"
+                  />
+                  <span className="min-w-0 truncate text-sm text-muted-foreground">
+                    @{senderSource}
+                  </span>
+                </div>
+              )}
+              <FieldDescription>
+                {domains.length > 0
+                  ? "Pick any address name on your domain, like updates, applications or hello."
+                  : "Connect your own domain on the Domains page to send from a branded address."}
+              </FieldDescription>
+            </Field>
+          </div>
+
+          <TemplatePicker
+            value={templateId}
+            onChange={setTemplateId}
+            savedTemplates={savedTemplates}
+          />
 
           {optionErrors.length > 0 && (
             <Alert>
@@ -1160,6 +1125,12 @@ function CreateCampaignDialog({
         </DialogPanel>
 
         <DialogFooter>
+          <p
+            className="min-w-0 truncate text-sm text-muted-foreground max-sm:order-last sm:mr-auto sm:self-center"
+            aria-live="polite"
+          >
+            {templateOptionName(templateId, savedTemplates)} selected
+          </p>
           <Button
             variant="outline"
             onClick={() => onOpenChange(false)}
