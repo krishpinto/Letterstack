@@ -540,6 +540,7 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
         type: "social",
         links: Array.isArray(block.links) ? block.links.map(sanitizeSocialLink) : [],
         align: oneOf(block.align, ALIGNS, "center"),
+        iconStyle: optionalOneOf(block.iconStyle, ["brand", "dark", "light"] as const),
       };
     case "logo":
       return {
@@ -576,6 +577,36 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
         radius: safeNumber(block.radius, 999, 0, 999),
         size: oneOf(block.size, ["sm", "md", "lg"] as const, "md"),
         uppercase: typeof block.uppercase === "boolean" ? block.uppercase : true,
+      };
+    case "progress":
+      return {
+        ...block,
+        ...base,
+        type: "progress",
+        raised: text(block.raised),
+        goal: text(block.goal),
+        percent: safeNumber(block.percent, 0, 0, 100),
+        note: text(block.note),
+        barColor: safeColor(block.barColor),
+        trackColor: safeColor(block.trackColor),
+        rounded: typeof block.rounded === "boolean" ? block.rounded : true,
+      };
+    case "agenda":
+      return {
+        ...block,
+        ...base,
+        type: "agenda",
+        items: (Array.isArray(block.items) ? block.items : [])
+          .slice(0, 40)
+          .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+          .map((item, i) => ({
+            id: typeof item.id === "string" && item.id ? item.id : `agenda-${i}`,
+            label: text(item.label),
+            title: text(item.title),
+            detail: text(item.detail),
+          })),
+        labelColor: safeColor(block.labelColor),
+        lineColor: safeColor(block.lineColor),
       };
     default:
       return null;

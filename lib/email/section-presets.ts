@@ -1,7 +1,7 @@
-// Ready-made sections for the "Add section" picker. A small built-in set; the
-// full library for clubs, councils and charities is a later change. Each one
-// is built from the document's theme, so it matches the email it goes into,
-// and every insert gets fresh ids.
+// Ready-made sections for the "Add section" picker: three simple ones here,
+// then the library for clubs, councils and charities (./kit/library). Each
+// one is built from the document's theme, so it matches the email it goes
+// into, and every insert gets fresh ids.
 
 import {
   createBlock,
@@ -10,6 +10,7 @@ import {
   type EmailDocumentSettings,
   type EmailSection,
 } from "./document";
+import { SECTION_LIBRARY } from "./kit/library";
 
 export type SectionPreset = {
   id: string;
@@ -111,4 +112,5 @@ export const SECTION_PRESETS: SectionPreset[] = [
         ],
       ),
   },
+  ...SECTION_LIBRARY,
 ];

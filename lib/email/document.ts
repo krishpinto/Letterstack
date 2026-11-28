@@ -156,7 +156,9 @@ export type EmailBlock =
   | SocialBlock
   | LogoBlock
   | FooterBlock
-  | BadgeBlock;
+  | BadgeBlock
+  | ProgressBlock
+  | AgendaBlock;
 
 export type BaseBlock<TType extends string> = {
   id: string;
@@ -317,9 +319,17 @@ export type SocialLink = {
   label?: string;
 };
 
+export type SocialIconStyle = "brand" | "dark" | "light";
+
 export type SocialBlock = BaseBlock<"social"> & {
   links: SocialLink[];
   align: TextAlign;
+  /**
+   * brand (or unset): the platform's coloured tile, 32px. dark: a near-black
+   * glyph on a white disc, 28px, for light footers. light: the bare white
+   * glyph, 24px, for dark bands.
+   */
+  iconStyle?: SocialIconStyle;
 };
 
 export type LogoBlock = BaseBlock<"logo"> & {
@@ -358,6 +368,43 @@ export type BadgeBlock = BaseBlock<"badge"> & {
   radius: number;
   size: BadgeSize;
   uppercase: boolean;
+};
+
+/**
+ * A fundraising goal: the amount raised, the goal, and a bar filled to
+ * `percent`. The bar is a two-cell table, so it shows in every client.
+ */
+export type ProgressBlock = BaseBlock<"progress"> & {
+  /** As written, currency and all: "£6,820". */
+  raised: string;
+  goal: string;
+  /** 0–100. */
+  percent: number;
+  /** A line under the bar: donors, days left. Optional. */
+  note: string;
+  /** Bar fill; the theme button colour when unset. */
+  barColor?: string;
+  /** The empty part of the bar; a light wash of the bar colour when unset. */
+  trackColor?: string;
+  /** Round ends (true) or square. */
+  rounded: boolean;
+};
+
+export type AgendaItem = {
+  id: string;
+  /** A time, a number or a short tag: "7:00pm", "1". */
+  label: string;
+  title: string;
+  detail: string;
+};
+
+/** A list of rows split by hairlines: an agenda, a programme, a rota. */
+export type AgendaBlock = BaseBlock<"agenda"> & {
+  items: AgendaItem[];
+  /** The label column; the theme accent when unset. */
+  labelColor?: string;
+  /** The hairlines between rows; a light tint of the text colour when unset. */
+  lineColor?: string;
 };
 
 export type TextAlign = "left" | "center" | "right";
@@ -630,7 +677,31 @@ export function createBlock(type: EmailBlock["type"]): EmailBlock {
         size: "md",
         uppercase: true,
       };
+    case "progress":
+      return {
+        id: createId(),
+        type: "progress",
+        raised: "£2,400",
+        goal: "£5,000",
+        percent: 48,
+        note: "Thank you to everyone who has given so far.",
+        rounded: true,
+      };
+    case "agenda":
+      return {
+        id: createId(),
+        type: "agenda",
+        items: [
+          createAgendaItem("7:00pm", "Welcome and introductions"),
+          createAgendaItem("7:15pm", "Reports from the committee"),
+          createAgendaItem("8:00pm", "Questions from members"),
+        ],
+      };
   }
+}
+
+export function createAgendaItem(label = "", title = "New item", detail = ""): AgendaItem {
+  return { id: createId(), label, title, detail };
 }
 
 // ─── Tree helpers (blocks can nest one level inside column cells) ──────────────
