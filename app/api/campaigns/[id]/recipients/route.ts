@@ -1,6 +1,7 @@
 // One campaign's recipients with their status. Combines the campaign_recipients
-// status (pending / sent / failed) with the suppression list to surface
-// "bounced" (an address that SES later reported as a bounce/complaint).
+// status (pending / sent / failed) with this campaign's SES events to surface
+// "bounced" (an address that SES later reported as a bounce/complaint for this
+// campaign; a bounce on another campaign does not count here).
 
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
@@ -11,10 +12,8 @@ import {
   deleteCampaignRecipient,
   listCampaignRecipients,
 } from "@/db/campaign-recipients";
-import {
-  isSuppressedForOrganization,
-  listBouncedEmailsForOrganization,
-} from "@/db/suppression";
+import { isSuppressedForOrganization } from "@/db/suppression";
+import { campaignBouncedEmails } from "@/db/events";
 import { getCampaignForUser } from "@/db/campaigns";
 import { currentUserId } from "@/lib/auth-helpers";
 
@@ -37,8 +36,10 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
       return NextResponse.json({ ok: false, error: "Campaign not found" }, { status: 404 });
     }
 
-    const rows = await listCampaignRecipients(id);
-    const bounced = await listBouncedEmailsForOrganization(campaign.organizationId);
+    const [rows, bounced] = await Promise.all([
+      listCampaignRecipients(id),
+      campaignBouncedEmails(id),
+    ]);
 
     const recipients = rows.map((r) => ({
       id: r.id,
@@ -47,7 +48,7 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
       sentAt: r.sentAt,
       // If SES later bounced/complained this address, show that — it's the most
       // important status. Otherwise the send outcome.
-      status: bounced.has(r.email) ? "bounced" : r.status,
+      status: bounced.has(r.email.toLowerCase()) ? "bounced" : r.status,
       error: r.error,
     }));
 
