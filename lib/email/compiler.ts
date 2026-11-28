@@ -83,14 +83,7 @@ export function compileEmailDocument(input: EmailDocument): CompiledEmail {
           <!--[if mso]><table role="presentation" align="center" width="${maxWidth}" cellspacing="0" cellpadding="0" border="0" style="width:${maxWidth}px;"><tr><td><![endif]-->
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:${maxWidth}px;background:${document.settings.contentColor};border-radius:${document.settings.radius}px;overflow:hidden;box-shadow:${getEmailContainerShadow(document.settings)};">
             ${body}
-            <tr>
-              <td style="padding:24px ${document.settings.padding}px;" align="center">
-                <p style="margin:0;font-family:${document.settings.fontFamily};font-size:12px;color:#999999;line-height:1.5;">
-                  You received this email because you are subscribed to updates.<br>
-                  <a href="{{unsubscribe_url}}" ses:no-track style="color:#999999;text-decoration:underline;">Unsubscribe</a>
-                </p>
-              </td>
-            </tr>
+            ${renderUnsubscribe(document)}
           </table>
           <!--[if mso]></td></tr></table><![endif]-->
         </td>
@@ -109,6 +102,55 @@ export function compileEmailDocument(input: EmailDocument): CompiledEmail {
   ]);
 
   return { html, text };
+}
+
+/**
+ * The unsubscribe line every email ends with. It is written here, not by a
+ * block, so no document can leave it out. With a styled footer block it
+ * takes that footer's band, alignment and colours, so the two read as one
+ * footer; otherwise it is the small grey line it always was.
+ */
+function renderUnsubscribe(document: EmailDocument): string {
+  const p = document.settings.padding;
+  const ff = document.settings.fontFamily;
+  const footer = [...document.blocks]
+    .reverse()
+    .find((block): block is FooterBlock => block.type === "footer");
+  if (!footer || !isStyledFooter(footer)) {
+    return `<tr>
+              <td style="padding:24px ${p}px;" align="center">
+                <p style="margin:0;font-family:${ff};font-size:12px;color:#999999;line-height:1.5;">
+                  You received this email because you are subscribed to updates.<br>
+                  <a href="{{unsubscribe_url}}" ses:no-track style="color:#999999;text-decoration:underline;">Unsubscribe</a>
+                </p>
+              </td>
+            </tr>`;
+  }
+  const align = footer.align ?? "center";
+  const color = footer.textColor ?? "#999999";
+  const linkColor = footer.linkColor ?? color;
+  const bg = footer.backgroundColor;
+  // Directly under its footer, the line continues the footer's band; the
+  // footer's own bottom padding is the gap between them.
+  const last = document.blocks[document.blocks.length - 1] === footer;
+  return `<tr>
+              <td align="${align}"${bg ? ` bgcolor="${bg}"` : ""} style="padding:${last ? 0 : 24}px ${p}px 24px ${p}px;${bg ? `background:${bg};` : ""}">
+                <p style="margin:0;font-family:${ff};font-size:12px;color:${color};line-height:1.5;text-align:${align};">
+                  You received this email because you are subscribed to updates.<br>
+                  <a href="{{unsubscribe_url}}" ses:no-track style="color:${linkColor};text-decoration:underline;">Unsubscribe</a>
+                </p>
+              </td>
+            </tr>`;
+}
+
+/** A footer the user has styled: any colour, band or alignment of its own. */
+function isStyledFooter(block: FooterBlock): boolean {
+  return (
+    block.backgroundColor !== undefined ||
+    block.textColor !== undefined ||
+    block.linkColor !== undefined ||
+    block.align !== undefined
+  );
 }
 
 /**
@@ -285,6 +327,7 @@ const BLOCK_STYLE_FIELDS = [
   "secondaryButtonTextColor",
   "cardBackground",
   "cardBorderColor",
+  "linkColor",
 ] as const;
 
 /**
@@ -613,6 +656,19 @@ function renderLogoBlock(block: LogoBlock, document: EmailDocument) {
 
 function renderFooterBlock(block: FooterBlock, document: EmailDocument) {
   const p = document.settings.padding;
+  if (isStyledFooter(block)) {
+    const align = block.align ?? "center";
+    const color = block.textColor;
+    // On a band of its own colour the hairline divider is noise.
+    const divider = block.backgroundColor ? "" : "border-top:1px solid rgba(0,0,0,0.08);";
+    return `
+            <tr>
+              <td align="${align}" style="padding:24px ${p}px;${divider}">
+                <p style="margin:0 0 4px 0;font-family:${document.settings.fontFamily};font-size:13px;color:${color ?? "#888"};text-align:${align};">© ${escapeHtml(block.companyName)}</p>
+                <p style="margin:0;font-family:${document.settings.fontFamily};font-size:12px;color:${color ?? "#aaa"};text-align:${align};">${escapeHtml(block.address)}</p>
+              </td>
+            </tr>`;
+  }
   return `
             <tr>
               <td align="center" style="padding:24px ${p}px;border-top:1px solid rgba(0,0,0,0.08);">

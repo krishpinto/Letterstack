@@ -780,7 +780,37 @@ export function CanvasBlockPreview({
         </div>
       );
 
-    case "footer":
+    case "footer": {
+      const styled =
+        block.backgroundColor !== undefined ||
+        block.textColor !== undefined ||
+        block.linkColor !== undefined ||
+        block.align !== undefined;
+      if (styled) {
+        const color = block.textColor ?? "#888888";
+        return (
+          <div
+            style={{
+              padding: `24px ${s.padding}px`,
+              fontFamily: s.fontFamily,
+              textAlign: block.align ?? "center",
+              color,
+            }}
+            className={cn(!block.backgroundColor && "border-t border-foreground/5")}
+          >
+            <p className="text-[13px]">© {block.companyName}</p>
+            <p className="mt-1 text-xs">{block.address}</p>
+            {/* What the compiler appends under a styled footer. */}
+            <p className="mt-5 text-xs leading-normal" style={{ color: block.textColor ?? "#999999" }}>
+              You received this email because you are subscribed to updates.
+              <br />
+              <span className="underline" style={{ color: block.linkColor ?? block.textColor ?? "#999999" }}>
+                Unsubscribe
+              </span>
+            </p>
+          </div>
+        );
+      }
       return (
         <div
           style={{ padding: `20px ${s.padding}px`, fontFamily: s.fontFamily, textAlign: "center" }}
@@ -790,6 +820,7 @@ export function CanvasBlockPreview({
           <p className="mt-0.5 text-xs text-muted-foreground/70">{block.address}</p>
         </div>
       );
+    }
 
     case "rawHtml": {
       if (editable) {

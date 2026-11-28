@@ -554,6 +554,8 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
         type: "footer",
         companyName: text(block.companyName),
         address: text(block.address),
+        align: block.align === undefined ? undefined : align,
+        linkColor: safeColor(block.linkColor),
       };
     case "badge":
       return {

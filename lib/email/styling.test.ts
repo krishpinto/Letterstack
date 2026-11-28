@@ -388,3 +388,57 @@ describe("article cards", () => {
     expect(img.getAttribute("width")).toBe("197");
   });
 });
+
+describe("designed footer", () => {
+  const unsubscribeLink = (html: string) =>
+    parse(html).querySelector<HTMLAnchorElement>('a[href="{{unsubscribe_url}}"]');
+
+  it("always ends with exactly one working unsubscribe link", () => {
+    for (const blocks of [
+      [],
+      [block("paragraph")],
+      [block("footer")],
+      [block("footer", { backgroundColor: "#0F3D2E", textColor: "#F5E6C8", linkColor: "#E8B04A", align: "left" })],
+    ]) {
+      const { html, text } = compileEmailDocument(doc(blocks));
+      expect(html.match(/\{\{unsubscribe_url\}\}/g)).toHaveLength(1);
+      expect(unsubscribeLink(html)?.hasAttribute("ses:no-track")).toBe(true);
+      expect(text).toContain("To unsubscribe: {{unsubscribe_url}}");
+    }
+  });
+
+  it("gives the unsubscribe line the footer's band, colours and alignment", () => {
+    const { html } = compileEmailDocument(
+      doc([
+        block("footer", {
+          companyName: "Northfield Tennis Club",
+          address: "1 Court Lane",
+          backgroundColor: "#0F3D2E",
+          textColor: "#F5E6C8",
+          linkColor: "#E8B04A",
+          align: "left",
+        }),
+      ]),
+    );
+    const link = unsubscribeLink(html)!;
+    expect(link.style.color).toBe("rgb(232, 176, 74)");
+    const cell = link.closest("td")!;
+    expect(cell.getAttribute("bgcolor")).toBe("#0F3D2E");
+    expect(cell.getAttribute("align")).toBe("left");
+    expect((link.parentElement as HTMLElement).style.color).toBe("rgb(245, 230, 200)");
+    // The address is still there.
+    expect(html).toContain("1 Court Lane");
+  });
+
+  it("leaves an unstyled footer and its grey unsubscribe line as they were", () => {
+    const { html } = compileEmailDocument(doc([block("footer")]));
+    expect(unsubscribeLink(html)!.getAttribute("style")).toBe("color:#999999;text-decoration:underline;");
+  });
+
+  it("sanitizes footer styling", () => {
+    const clean = sanitizeEmailDocument(
+      doc([block("footer", { linkColor: "red;x:1", align: "middle" as never })]),
+    );
+    expect(clean.blocks[0]).toMatchObject({ linkColor: undefined, align: "left" });
+  });
+});

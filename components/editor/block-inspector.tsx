@@ -187,7 +187,7 @@ export function BlockInspector({
                 {block.type === "video"       && <VideoBlockFields       block={block} onChange={setBlock} />}
                 {block.type === "social"      && <SocialBlockFields      block={block} onChange={setBlock} />}
                 {block.type === "logo"        && <LogoBlockFields        block={block} onChange={setBlock} />}
-                {block.type === "footer"      && <FooterBlockFields      block={block} onChange={setBlock} />}
+                {block.type === "footer"      && <FooterBlockFields      block={block} document={document} onChange={setBlock} />}
                 {block.type === "badge"       && <BadgeBlockFields       block={block} document={document} onChange={setBlock} />}
                 {block.type === "divider" && (
                   <Field>
@@ -1152,20 +1152,57 @@ function LogoBlockFields({
 }
 
 function FooterBlockFields({
-  block, onChange,
-}: { block: FooterBlock; onChange: (u: (b: EmailBlock) => EmailBlock) => void }) {
+  block, document, onChange,
+}: {
+  block: FooterBlock;
+  document: EmailDocument;
+  onChange: (u: (b: EmailBlock) => EmailBlock) => void;
+}) {
+  const set = (patch: Partial<FooterBlock>) => onChange((b) => ({ ...b, ...patch }) as FooterBlock);
   return (
     <>
       <Field>
         <FieldLabel htmlFor="footer-co">Company name</FieldLabel>
         <Input id="footer-co" value={block.companyName}
-          onChange={(e) => onChange((b) => ({ ...b, companyName: e.target.value }) as FooterBlock)} />
+          onChange={(e) => set({ companyName: e.target.value })} />
       </Field>
       <Field>
         <FieldLabel htmlFor="footer-addr">Address</FieldLabel>
         <Input id="footer-addr" value={block.address}
-          onChange={(e) => onChange((b) => ({ ...b, address: e.target.value }) as FooterBlock)} />
+          onChange={(e) => set({ address: e.target.value })} />
+        <FieldDescription>A postal address is required in marketing email.</FieldDescription>
       </Field>
+
+      <Separator />
+
+      <Field>
+        <FieldTitle>Footer style</FieldTitle>
+        <FieldDescription>
+          The unsubscribe link is always added below the footer and takes this styling.
+        </FieldDescription>
+      </Field>
+      <ColorField
+        label="Band colour"
+        value={block.backgroundColor}
+        fallback={document.settings.contentColor}
+        placeholder="None"
+        onChange={(backgroundColor) => set({ backgroundColor })}
+      />
+      <ColorField
+        label="Text colour"
+        value={block.textColor}
+        fallback="#888888"
+        placeholder="Muted grey"
+        onChange={(textColor) => set({ textColor })}
+      />
+      <ColorField
+        label="Link colour"
+        value={block.linkColor}
+        fallback={block.textColor ?? "#999999"}
+        placeholder="Same as text"
+        onChange={(linkColor) => set({ linkColor })}
+      />
+      <AlignmentField value={block.align ?? "center"} onChange={(align) => set({ align })} />
     </>
   );
 }
