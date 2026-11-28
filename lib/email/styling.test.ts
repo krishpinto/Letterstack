@@ -230,3 +230,74 @@ describe("badge block", () => {
     expect(clean.blocks[0]).toMatchObject({ pillColor: undefined, pillTextColor: "#fff" });
   });
 });
+
+describe("designed buttons", () => {
+  it("keeps theme buttons on the theme renderer, without VML", () => {
+    const { html } = compileEmailDocument(doc([block("button", { label: "Go", href: "https://example.com" })]));
+    expect(html).not.toContain("v:roundrect");
+  });
+
+  it("draws a pill in VML for Outlook and as a padded link elsewhere", () => {
+    const { html } = compileEmailDocument(
+      doc([
+        block("button", {
+          label: "Join the club",
+          href: "https://example.com/join",
+          shape: "pill",
+          size: "lg",
+          icon: "arrow",
+          buttonColor: "#0F3D2E",
+          buttonTextColor: "#F5E6C8",
+        }),
+      ]),
+    );
+    // VML lives in an MSO conditional so only Outlook parses it.
+    const vml = html.match(/<!--\[if mso\]>\s*<v:roundrect[\s\S]*?<\/v:roundrect>\s*<!\[endif\]-->/)?.[0];
+    expect(vml).toBeDefined();
+    expect(vml).toContain('href="https://example.com/join"');
+    expect(vml).toContain('arcsize="50%"');
+    expect(vml).toContain('fillcolor="#0F3D2E"');
+    expect(vml).toContain("height:60px;"); // round(18px * 1.2) + 2 * 18px padding + 2px border
+    expect(vml).toContain("Join the club&nbsp;&rarr;</center>");
+
+    const link = parse(html).querySelector<HTMLAnchorElement>('a[href="https://example.com/join"]')!;
+    expect(link.style.borderRadius).toBe("999px");
+    expect(link.style.background).toContain("rgb(15, 61, 46)");
+    expect(link.style.padding).toBe("18px 34px");
+    expect(link.textContent).toBe("Join the club →");
+  });
+
+  it("uses the content width for a full-width VML button", () => {
+    const { html } = compileEmailDocument(
+      doc([block("button", { label: "RSVP", shape: "rounded", fullWidth: true })], {
+        maxWidth: 600,
+        padding: 24,
+      }),
+    );
+    expect(html).toContain("width:552px;");
+    expect(html).toMatch(/arcsize="\d+%"/);
+  });
+
+  it("colours the second button independently", () => {
+    const { html } = compileEmailDocument(
+      doc([
+        block("button", {
+          secondaryLabel: "Details",
+          secondaryHref: "https://example.com/d",
+          secondaryVariant: "secondary",
+          secondaryButtonColor: "#ffeecc",
+          shape: "square",
+        }),
+      ]),
+    );
+    expect(html).toContain('fillcolor="#ffeecc"');
+    expect(html).toContain('arcsize="0%"');
+  });
+
+  it("drops unknown shapes and bad colours", () => {
+    const clean = sanitizeEmailDocument(
+      doc([block("button", { shape: "blob" as never, buttonColor: "url(x)", icon: "star" as never })]),
+    );
+    expect(clean.blocks[0]).toMatchObject({ shape: undefined, buttonColor: undefined, icon: undefined });
+  });
+});

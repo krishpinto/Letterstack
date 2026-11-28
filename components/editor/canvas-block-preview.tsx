@@ -21,6 +21,11 @@ import {
   type RawHtmlBlock,
   type TextBlock,
 } from "@/lib/email/document";
+import {
+  BUTTON_ICON_TEXT,
+  isDesignedButton,
+  resolveButtonDesign,
+} from "@/lib/email/buttons";
 import { htmlToText } from "@/lib/email/plain-text";
 import { safeColor, safeFontFamily } from "@/lib/email/sanitize";
 import { socialIconSrc, socialLabel } from "@/lib/email/social";
@@ -627,6 +632,41 @@ export function CanvasBlockPreview({
 
     case "button": {
       const full = block.fullWidth ?? false;
+      if (isDesignedButton(block)) {
+        return (
+          <div style={{ padding: `4px ${s.padding}px 12px`, textAlign: full ? "center" : block.align, fontFamily: s.fontFamily }}>
+            <span className={cn(full ? "flex flex-col gap-2" : "inline-flex flex-wrap gap-2 align-top")}>
+              {getButtonItems(block).map((button, index) => {
+                const d = resolveButtonDesign(
+                  block,
+                  index === 0 ? "primary" : "secondary",
+                  button.variant,
+                  s,
+                );
+                return (
+                  <span
+                    key={`${button.label}-${index}`}
+                    className={cn("inline-block", full && "block w-full text-center")}
+                    style={{
+                      backgroundColor: d.background,
+                      color: d.color,
+                      border: `1px solid ${d.border}`,
+                      borderRadius: d.radius,
+                      fontSize: d.fontSize,
+                      fontWeight: 700,
+                      lineHeight: 1.2,
+                      padding: `${d.paddingY}px ${d.paddingX}px`,
+                    }}
+                  >
+                    {button.label}
+                    {d.icon && <>&nbsp;{BUTTON_ICON_TEXT[d.icon]}</>}
+                  </span>
+                );
+              })}
+            </span>
+          </div>
+        );
+      }
       return (
         <div style={{ padding: `4px ${s.padding}px 12px`, textAlign: full ? "center" : block.align, fontFamily: s.fontFamily }}>
           <span className={cn(full ? "flex flex-col gap-2" : "inline-flex flex-wrap gap-2 align-top")}>

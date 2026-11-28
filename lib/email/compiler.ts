@@ -16,6 +16,12 @@ import type {
   TextBlock,
   VideoBlock,
 } from "./document";
+import {
+  BUTTON_ICON_HTML,
+  isDesignedButton,
+  resolveButtonDesign,
+  type ButtonDesign,
+} from "./buttons";
 import { googleFontsHref } from "./fonts";
 import { htmlToText, linkText } from "./plain-text";
 import { normalizeImageUrl, normalizeLinkUrl, sanitizeEmailDocument } from "./sanitize";
@@ -231,6 +237,10 @@ const BLOCK_STYLE_FIELDS = [
   "fontFamily",
   "pillColor",
   "pillTextColor",
+  "buttonColor",
+  "buttonTextColor",
+  "secondaryButtonColor",
+  "secondaryButtonTextColor",
 ] as const;
 
 /**
@@ -731,6 +741,7 @@ function blockToText(block: EmailBlock): string[] {
     case "image":
       return [block.src && block.href ? linkText(block.alt || "Image", block.href) : ""];
     case "button":
+      // The trailing icon is decoration; the plain-text part keeps the label.
       return getButtonItems(block).map((button) => linkText(button.label, button.href));
     case "divider":
     case "spacer":
@@ -952,11 +963,63 @@ function renderButtonCell(
                     </td>`;
 }
 
+/**
+ * A designed button: the theme-token cell above, plus VML. Outlook on Windows
+ * draws a <v:roundrect> — rounded corners, fill and border intact — and every
+ * other client gets the padded link. VML needs a fixed width and height, so
+ * the width is estimated from the label (full-width buttons use the content
+ * width); the label is centred inside it, so an estimate a little wide is
+ * harmless.
+ */
+function renderDesignedButtonCell(
+  button: { label: string; href: string },
+  design: ButtonDesign,
+  document: EmailDocument,
+  full: boolean,
+): string {
+  const ff = document.settings.fontFamily;
+  const label = escapeHtml(button.label) + (design.icon ? `&nbsp;${BUTTON_ICON_HTML[design.icon]}` : "");
+  const lineHeight = Math.round(design.fontSize * 1.2);
+  const height = lineHeight + design.paddingY * 2 + 2;
+  const width = full
+    ? contentWidth(document)
+    : Math.ceil(
+        button.label.length * design.fontSize * 0.6 +
+          (design.icon ? design.fontSize * 1.2 : 0) +
+          design.paddingX * 2 +
+          2,
+      );
+  const arcsize = Math.min(50, Math.round((design.radius / height) * 100));
+  const href = hrefAttr(button.href);
+  return `<td align="center"${full ? ' width="100%"' : ""} style="border-radius:${design.radius}px;">
+                      <!--[if mso]>
+                      <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word"${href} style="height:${height}px;v-text-anchor:middle;width:${width}px;" arcsize="${arcsize}%" strokecolor="${design.border}" strokeweight="1px" fillcolor="${design.background}">
+                        <w:anchorlock/>
+                        <center style="color:${design.color};font-family:${ff};font-size:${design.fontSize}px;font-weight:bold;">${label}</center>
+                      </v:roundrect>
+                      <![endif]-->
+                      <!--[if !mso]><!--><a${href} style="display:${full ? "block" : "inline-block"};background:${design.background};border:1px solid ${design.border};border-radius:${design.radius}px;color:${design.color};font-family:${ff};font-size:${design.fontSize}px;font-weight:700;line-height:${lineHeight}px;padding:${design.paddingY}px ${design.paddingX}px;text-align:center;text-decoration:none;"><span style="color:${design.color};">${label}</span></a><!--<![endif]-->
+                    </td>`;
+}
+
 function renderButtonBlock(block: ButtonBlock, document: EmailDocument) {
   const p = document.settings.padding;
   const full = block.fullWidth ?? false;
-  const cells = getButtonItems(block).map((button) =>
-    renderButtonCell(button, document, full),
+  const designed = isDesignedButton(block);
+  const cells = getButtonItems(block).map((button, index) =>
+    designed
+      ? renderDesignedButtonCell(
+          button,
+          resolveButtonDesign(
+            block,
+            index === 0 ? "primary" : "secondary",
+            button.variant,
+            document.settings,
+          ),
+          document,
+          full,
+        )
+      : renderButtonCell(button, document, full),
   );
 
   // Stretched buttons fill the content width, one per row, 8px apart; the

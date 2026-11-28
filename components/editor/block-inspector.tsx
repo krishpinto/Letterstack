@@ -64,6 +64,12 @@ import {
   type VideoBlock,
 } from "@/lib/email/document";
 import { headingTypeStyle, type HeadingLevel } from "@/lib/email/typography";
+import {
+  isDesignedButton,
+  type ButtonIcon,
+  type ButtonShape,
+  type ButtonSize,
+} from "@/lib/email/buttons";
 import { BLOCK_LABELS } from "./editor-types";
 import { ImageUploadInput } from "./image-upload-input";
 import { TypeOverrideFields } from "./type-scale-fields";
@@ -170,7 +176,7 @@ export function BlockInspector({
                 {block.type === "heading"     && <HeadingBlockFields     block={block} document={document} onChange={setBlock} />}
                 {block.type === "paragraph"   && <ParagraphBlockFields   block={block} onChange={setBlock} />}
                 {block.type === "image"       && <ImageBlockFields       block={block} onChange={setBlock} />}
-                {block.type === "button"      && <ButtonBlockFields      block={block} onChange={setBlock} />}
+                {block.type === "button"      && <ButtonBlockFields      block={block} document={document} onChange={setBlock} />}
                 {block.type === "columns"     && <ColumnsBlockFields     block={block} onChange={setBlock} />}
                 {block.type === "articleCard" && <ArticleCardBlockFields block={block} onChange={setBlock} />}
                 {block.type === "spacer"      && <SpacerBlockFields      block={block} onChange={setBlock} />}
@@ -403,10 +409,19 @@ function ImageBlockFields({
 }
 
 function ButtonBlockFields({
-  block, onChange,
-}: { block: ButtonBlock; onChange: (u: (b: EmailBlock) => EmailBlock) => void }) {
+  block, document, onChange,
+}: {
+  block: ButtonBlock;
+  document: EmailDocument;
+  onChange: (u: (b: EmailBlock) => EmailBlock) => void;
+}) {
   const setButton = (patch: Partial<ButtonBlock>) =>
     onChange((b) => ({ ...b, ...patch }) as ButtonBlock);
+  const s = document.settings;
+  const themeFill = (variant: ButtonVariant | undefined) =>
+    variant === "secondary" ? s.secondaryButtonBackgroundColor : s.buttonBackgroundColor;
+  const themeText = (variant: ButtonVariant | undefined) =>
+    variant === "secondary" ? s.secondaryButtonTextColor : s.buttonTextColor;
 
   return (
     <>
@@ -424,6 +439,20 @@ function ButtonBlockFields({
       <ButtonVariantField
         value={block.variant ?? "primary"}
         onChange={(variant) => setButton({ variant })}
+      />
+      <ColorField
+        label="Button colour"
+        value={block.buttonColor}
+        fallback={themeFill(block.variant)}
+        placeholder="Theme"
+        onChange={(buttonColor) => setButton({ buttonColor })}
+      />
+      <ColorField
+        label="Label colour"
+        value={block.buttonTextColor}
+        fallback={themeText(block.variant)}
+        placeholder="Theme"
+        onChange={(buttonTextColor) => setButton({ buttonTextColor })}
       />
 
       {block.secondaryLabel ? (
@@ -469,6 +498,20 @@ function ButtonBlockFields({
             value={block.secondaryVariant ?? "secondary"}
             onChange={(variant) => setButton({ secondaryVariant: variant })}
           />
+          <ColorField
+            label="Button colour"
+            value={block.secondaryButtonColor}
+            fallback={themeFill(block.secondaryVariant ?? "secondary")}
+            placeholder="Theme"
+            onChange={(secondaryButtonColor) => setButton({ secondaryButtonColor })}
+          />
+          <ColorField
+            label="Label colour"
+            value={block.secondaryButtonTextColor}
+            fallback={themeText(block.secondaryVariant ?? "secondary")}
+            placeholder="Theme"
+            onChange={(secondaryButtonTextColor) => setButton({ secondaryButtonTextColor })}
+          />
         </>
       ) : (
         <Button
@@ -487,6 +530,56 @@ function ButtonBlockFields({
           Add secondary button
         </Button>
       )}
+
+      <Field>
+        <FieldTitle>Design</FieldTitle>
+      </Field>
+      <Field>
+        <FieldLabel>Shape</FieldLabel>
+        <OptionToggle
+          ariaLabel="Button shape"
+          value={block.shape ?? "theme"}
+          onChange={(v) => setButton({ shape: v === "theme" ? undefined : (v as ButtonShape) })}
+          options={[
+            { value: "theme", label: "Theme" },
+            { value: "pill", label: "Pill" },
+            { value: "rounded", label: "Rounded" },
+            { value: "square", label: "Square" },
+          ]}
+        />
+      </Field>
+      <Field>
+        <FieldLabel>Size</FieldLabel>
+        <OptionToggle
+          ariaLabel="Button size"
+          value={block.size ?? "theme"}
+          onChange={(v) => setButton({ size: v === "theme" ? undefined : (v as ButtonSize) })}
+          options={[
+            { value: "theme", label: "Theme" },
+            { value: "sm", label: "S" },
+            { value: "md", label: "M" },
+            { value: "lg", label: "L" },
+          ]}
+        />
+      </Field>
+      <Field>
+        <FieldLabel>Trailing icon</FieldLabel>
+        <OptionToggle
+          ariaLabel="Trailing icon"
+          value={block.icon ?? "none"}
+          onChange={(v) => setButton({ icon: v === "none" ? undefined : (v as ButtonIcon) })}
+          options={[
+            { value: "none", label: "None" },
+            { value: "arrow", label: "Arrow →" },
+            { value: "chevron", label: "Chevron ›" },
+          ]}
+        />
+        <FieldDescription>
+          {isDesignedButton(block)
+            ? "Outlook gets a VML button too, so the shape and colours show there."
+            : "Uses the theme's button style. Change anything here to design this button."}
+        </FieldDescription>
+      </Field>
 
       <Field>
         <FieldTitle>Layout</FieldTitle>

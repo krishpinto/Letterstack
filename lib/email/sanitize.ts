@@ -164,6 +164,11 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
   return allowed.includes(value as T) ? (value as T) : fallback;
 }
 
+/** One of `allowed`, or undefined — never a default, so absent stays absent. */
+function optionalOneOf<T extends string>(value: unknown, allowed: readonly T[]): T | undefined {
+  return allowed.includes(value as T) ? (value as T) : undefined;
+}
+
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
@@ -463,6 +468,13 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
           block.secondaryVariant === undefined
             ? undefined
             : oneOf(block.secondaryVariant, BUTTON_VARIANTS, "secondary"),
+        buttonColor: safeColor(block.buttonColor),
+        buttonTextColor: safeColor(block.buttonTextColor),
+        secondaryButtonColor: safeColor(block.secondaryButtonColor),
+        secondaryButtonTextColor: safeColor(block.secondaryButtonTextColor),
+        shape: optionalOneOf(block.shape, ["pill", "rounded", "square"] as const),
+        size: optionalOneOf(block.size, ["sm", "md", "lg"] as const),
+        icon: optionalOneOf(block.icon, ["arrow", "chevron"] as const),
       };
     case "divider":
       return { ...block, ...base, type: "divider" };

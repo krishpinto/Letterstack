@@ -1,4 +1,5 @@
 import type { SocialPlatform } from "./social";
+import type { ButtonIcon, ButtonShape, ButtonSize } from "./buttons";
 import type { HeadingLevel, TypeScale } from "./typography";
 
 export type EmailDocument = {
@@ -118,6 +119,18 @@ export type ButtonBlock = BaseBlock<"button"> & {
   secondaryLabel?: string;
   secondaryHref?: string;
   secondaryVariant?: ButtonVariant;
+  // Per-block design (see ./buttons). All optional: a block with none of
+  // them renders with the theme's button tokens, as before.
+  /** Fill of the first button; its variant's theme colour when unset. */
+  buttonColor?: string;
+  buttonTextColor?: string;
+  /** Fill of the second button. */
+  secondaryButtonColor?: string;
+  secondaryButtonTextColor?: string;
+  shape?: ButtonShape;
+  size?: ButtonSize;
+  /** Trailing arrow or chevron after each label. */
+  icon?: ButtonIcon;
 };
 
 export type ButtonVariant = "primary" | "secondary";
