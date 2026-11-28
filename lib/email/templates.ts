@@ -13,13 +13,15 @@ import {
   type EmailDocument,
 } from "./document";
 import { EDITORIAL_TYPE_SCALE } from "./typography";
+import { STARTERS, buildStarter } from "./kit/starters";
 
 export type TemplateCategory =
   | "newsletter"
   | "announce"
   | "welcome"
-  | "product"
-  | "event";
+  | "fundraising"
+  | "event"
+  | "product";
 
 export type PrebuiltTemplate = {
   id: string;
@@ -34,10 +36,11 @@ export type PrebuiltTemplate = {
 export const TEMPLATE_CATEGORIES: { key: TemplateCategory | "all"; label: string }[] = [
   { key: "all", label: "All" },
   { key: "newsletter", label: "Newsletter" },
-  { key: "announce", label: "Announce" },
+  { key: "event", label: "Events and meetings" },
+  { key: "fundraising", label: "Fundraising" },
+  { key: "announce", label: "News" },
   { key: "product", label: "Sell products" },
   { key: "welcome", label: "Welcome" },
-  { key: "event", label: "Invite to event" },
 ];
 
 const CORAL = "#E05C3A";
@@ -160,7 +163,11 @@ function grid(columns: ColumnContent[], gap = 16): EmailBlock {
 
 const CTA = "https://example.com";
 
-export const PREBUILT_TEMPLATES: PrebuiltTemplate[] = [
+/**
+ * The first set of starters, built for shops and brands. Classic v1
+ * documents; the section layout tests use them as their v1 fixtures.
+ */
+export const LEGACY_TEMPLATES: PrebuiltTemplate[] = [
   {
     id: "student-onboarding",
     title: "Student onboarding",
@@ -1289,6 +1296,23 @@ export const PREBUILT_TEMPLATES: PrebuiltTemplate[] = [
       }),
   },
 ];
+
+/**
+ * Starters for clubs, councils, charities and community groups,
+ * built from the section presets in ./kit. Each is a v2 (sectioned) document
+ * in one of the kit's looks, recoloured from one brand colour.
+ */
+const COMMUNITY_TEMPLATES: PrebuiltTemplate[] = STARTERS.map((starter) => ({
+  id: starter.id,
+  title: starter.title,
+  description: starter.description,
+  category: starter.category,
+  accent: starter.brand,
+  build: () => buildStarter(starter),
+}));
+
+/** The gallery: the community starters first, then the earlier set. */
+export const PREBUILT_TEMPLATES: PrebuiltTemplate[] = [...COMMUNITY_TEMPLATES, ...LEGACY_TEMPLATES];
 
 /**
  * A near-blank starter — used by "Create from scratch". Seeds a heading and a
