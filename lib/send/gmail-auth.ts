@@ -191,6 +191,15 @@ export async function getValidAccessToken(
   }
 }
 
+/** Revoke a grant we won't keep, such as one for an invite link already used. */
+export async function revokeRefreshToken(refreshToken: string): Promise<void> {
+  try {
+    await oauthClient().revokeToken(refreshToken);
+  } catch {
+    // Already dead on Google's side.
+  }
+}
+
 /**
  * Revoke with Google, not just locally — a deleted row with a live grant
  * still shows up (and still works) in the user's own Google Account

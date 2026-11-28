@@ -46,8 +46,15 @@ export async function upsertConnectedMailbox(input: {
   accessToken: string;
   accessTokenExpiresAt: Date;
   scope: string;
+  /**
+   * 'invite' when a client connected it through a link. An invite never
+   * takes over an address the workspace already has: on a repeat it only
+   * refreshes the tokens, and whoever could send through it still can.
+   */
+  connectedVia?: "member" | "invite";
 }) {
   const encrypted = encryptSecret(input.refreshToken);
+  const viaInvite = input.connectedVia === "invite";
 
   const [row] = await db
     .insert(connectedMailboxes)
@@ -66,11 +73,12 @@ export async function upsertConnectedMailbox(input: {
       lastError: null,
       dailyLimit: providerDailyCap(input.email),
       quotaResetAt: new Date(),
+      connectedVia: input.connectedVia ?? "member",
     })
     .onConflictDoUpdate({
       target: [connectedMailboxes.organizationId, connectedMailboxes.email],
       set: {
-        userId: input.userId,
+        ...(viaInvite ? {} : { userId: input.userId, connectedVia: "member" }),
         displayName: input.displayName,
         refreshTokenCiphertext: encrypted.ciphertext,
         refreshTokenIv: encrypted.iv,
