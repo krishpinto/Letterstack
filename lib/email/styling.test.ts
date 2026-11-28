@@ -322,7 +322,8 @@ describe("unequal columns", () => {
   it("writes each column's share on desktop and stacks them on phones", () => {
     const { html } = compileEmailDocument(doc([applyColumnRatio(columns(), [1, 2])]));
     const cells = [...parse(html).querySelectorAll<HTMLElement>("td.ls-col")];
-    expect(cells.map((td) => td.getAttribute("width"))).toEqual(["33.3%", "66.7%"]);
+    // 552px of content less one 12px gap, shared 1:2.
+    expect(cells.map((td) => td.getAttribute("width"))).toEqual(["32.6%", "65.2%"]);
     // Stacking uses the media query every email already has.
     expect(html).toContain(".ls-col { display:block !important; width:100% !important;");
     expect(html).not.toContain(".ls-col.ls-row.ls-w");
@@ -332,9 +333,46 @@ describe("unequal columns", () => {
     const { html } = compileEmailDocument(
       doc([applyColumnRatio(columns({ mobile: "row" }), [1, 2])]),
     );
-    expect(html).toContain(".ls-col.ls-row.ls-w33-3 { width:33.3% !important; }");
-    expect(html).toContain(".ls-col.ls-row.ls-w66-7 { width:66.7% !important; }");
-    expect(html).toContain('class="ls-col ls-row ls-w66-7"');
+    expect(html).toContain(".ls-col.ls-row.ls-w32-6 { width:32.6% !important; }");
+    expect(html).toContain(".ls-col.ls-row.ls-w65-2 { width:65.2% !important; }");
+    expect(html).toContain('class="ls-col ls-row ls-w65-2"');
+  });
+
+  it("leaves room for the gap between columns on desktop", () => {
+    for (const widths of [[1, 1], [1, 2], [1, 1, 1], [1, 1, 1, 1]]) {
+      const block = applyColumnRatio(columns({ gap: 16 }), widths);
+      const { html } = compileEmailDocument(doc([block]));
+      const row = parse(html).querySelector("td.ls-col")!.parentElement!;
+      const percents = [...row.querySelectorAll<HTMLElement>("td.ls-col")].map((td) =>
+        parseFloat(td.getAttribute("width")!),
+      );
+      const gaps = [...row.querySelectorAll<HTMLElement>("td.ls-gap")];
+      expect(gaps).toHaveLength(widths.length - 1);
+      expect(gaps.every((td) => td.getAttribute("width") === "16")).toBe(true);
+      // What the columns leave over is at least the gaps' pixels.
+      const leftover = 552 * (1 - percents.reduce((a, b) => a + b, 0) / 100);
+      expect(leftover).toBeGreaterThanOrEqual(16 * gaps.length - 1);
+    }
+  });
+
+  it("keeps the gap between columns when they stack on phones", () => {
+    const { html } = compileEmailDocument(doc([columns({ gap: 20 })]));
+    const gap = parse(html).querySelector<HTMLElement>("td.ls-gap")!;
+    expect(gap.className).toBe("ls-gap ls-cgap");
+    expect(gap.getAttribute("style")).toContain("height:20px;");
+    expect(html).toContain(".ls-gap.ls-cgap { display:block !important; width:auto !important; }");
+  });
+
+  it("keeps the gap between columns that stay in a row on phones", () => {
+    const { html } = compileEmailDocument(doc([columns({ gap: 20, mobile: "row" })]));
+    expect(parse(html).querySelector("td.ls-gap")!.className).toBe("ls-gap ls-cgap-row");
+    expect(html).toContain(".ls-gap.ls-cgap-row { display:table-cell !important; }");
+    expect(html).not.toContain(".ls-gap.ls-cgap {");
+  });
+
+  it("writes no gap rules for columns without a gap", () => {
+    const { html } = compileEmailDocument(doc([columns({ gap: 0 })]));
+    expect(html).not.toContain("ls-cgap");
   });
 
   it("adds no rules for an equal row", () => {
