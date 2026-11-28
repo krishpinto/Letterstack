@@ -1215,3 +1215,129 @@ export function customiseLegacySection(document: EmailDocument): EmailDocument {
     }),
   };
 }
+
+// ─── Section operations ───────────────────────────────────────────────────────
+//
+// Every section-level change goes through these. Each one first turns a
+// legacy document into an ordinary one that looks the same
+// (customiseLegacySection), so from then on it is stored as v2 and compiled
+// through the section layout.
+
+/** A new blank section: an inset card with one paragraph. */
+export function createSection(
+  document: EmailDocument,
+  blocks: EmailBlock[] = [createBlock("paragraph")]
+): EmailSection {
+  return {
+    id: createId(),
+    name: `Section ${document.sections.length + 1}`,
+    layout: "inset",
+    padding: { top: 24, right: 0, bottom: 24, left: 0 },
+    radius: document.settings.radius,
+    shadow: false,
+    mobile: { visibility: "all" },
+    blocks,
+  };
+}
+
+/** A copy of a section with fresh ids for it and every block in it. */
+export function cloneSection(section: EmailSection): EmailSection {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { legacy, ...rest } = structuredClone(section);
+  return { ...rest, id: createId(), blocks: rest.blocks.map(cloneBlock) };
+}
+
+/** Insert a section at `index` (0 is the top). */
+export function insertSection(
+  document: EmailDocument,
+  index: number,
+  section: EmailSection
+): EmailDocument {
+  const doc = customiseLegacySection(document);
+  const sections = [...doc.sections];
+  sections.splice(Math.max(0, Math.min(index, sections.length)), 0, section);
+  return touchDocument({ ...doc, sections });
+}
+
+export function moveSection(document: EmailDocument, from: number, to: number): EmailDocument {
+  if (from === to || to < 0 || to >= document.sections.length) return document;
+  const doc = customiseLegacySection(document);
+  const sections = [...doc.sections];
+  const [moved] = sections.splice(from, 1);
+  sections.splice(to, 0, moved);
+  return touchDocument({ ...doc, sections });
+}
+
+/** Duplicate a section directly below itself. */
+export function duplicateSection(document: EmailDocument, sectionId: string): EmailDocument {
+  const index = document.sections.findIndex((s) => s.id === sectionId);
+  if (index < 0) return document;
+  return insertSection(document, index + 1, cloneSection(document.sections[index]));
+}
+
+/** Remove a section. The last one is never removed: an email always has one. */
+export function removeSection(document: EmailDocument, sectionId: string): EmailDocument {
+  if (document.sections.length <= 1) return document;
+  if (!document.sections.some((s) => s.id === sectionId)) return document;
+  return touchDocument({
+    ...document,
+    sections: document.sections.filter((s) => s.id !== sectionId),
+  });
+}
+
+/** Change a section's own fields (not its blocks: those have their own helpers). */
+export function updateSection(
+  document: EmailDocument,
+  sectionId: string,
+  updater: (section: EmailSection) => EmailSection
+): EmailDocument {
+  const doc = customiseLegacySection(document);
+  return touchDocument({
+    ...doc,
+    sections: doc.sections.map((s) => {
+      if (s.id !== sectionId) return s;
+      // A section-level edit is never "still legacy".
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { legacy, ...next } = updater(s);
+      return next;
+    }),
+  });
+}
+
+/**
+ * Move a block to `index` in a section's top-level list, from wherever it
+ * is. A section's last block can't be moved out (a section is never empty),
+ * and a columns block can only go into a section, never into a cell.
+ */
+export function moveBlockToSection(
+  document: EmailDocument,
+  blockId: string,
+  sectionId: string,
+  index: number
+): EmailDocument {
+  const moving = findBlock(allBlocks(document), blockId);
+  const target = document.sections.find((s) => s.id === sectionId);
+  if (!moving || !target) return document;
+  const source = sectionOfBlock(document, blockId);
+  if (source && source.id !== sectionId && source.blocks.length === 1) return document;
+
+  let insertIndex = index;
+  if (source?.id === sectionId) {
+    const from = source.blocks.findIndex((b) => b.id === blockId);
+    if (from < insertIndex) insertIndex -= 1;
+    if (from === insertIndex) return document;
+    return reorderBlocks(document, sectionId, from, insertIndex);
+  }
+  const pruned = mapSectionBlocks(document, (blocks) => {
+    const prune = (list: EmailBlock[]): EmailBlock[] =>
+      list
+        .filter((b) => b.id !== blockId)
+        .map((b) =>
+          b.type === "columns"
+            ? { ...b, columns: b.columns.map((c) => ({ ...c, blocks: prune(c.blocks) })) }
+            : b,
+        );
+    return findBlock(blocks, blockId) ? prune(blocks) : blocks;
+  });
+  return insertBlockAtIndex(pruned, sectionId, insertIndex, moving);
+}
