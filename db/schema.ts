@@ -248,6 +248,9 @@ export const connectedMailboxes = pgTable(
     quotaResetAt: timestamp("quota_reset_at", { withTimezone: true }).notNull().defaultNow(),
     status: text("status").notNull().default("active"), // active | error | revoked
     lastError: text("last_error"),
+    // Gmail refused a send for its own sending limit: nothing sends through
+    // this account before this time. See lib/send/gmail-errors.ts.
+    pausedUntil: timestamp("paused_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -524,6 +527,12 @@ export const campaigns = pgTable("campaigns", {
   // quota or no recipients when the schedule fired, an unusable sender,
   // every recipient failed. Cleared when it is claimed for sending again.
   failureReason: text("failure_reason"),
+  // Why a "sending" campaign is paused, or null. 'reconnect': its Gmail
+  // account lost access; the owner reconnects it, then presses Resume.
+  // 'quota': Gmail's sending limit was hit; it continues by itself at
+  // holdUntil. See lib/send/gmail-campaign.ts.
+  holdReason: text("hold_reason"),
+  holdUntil: timestamp("hold_until", { withTimezone: true }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   scheduledAt: timestamp("scheduled_at"),
   sentAt: timestamp("sent_at"),
