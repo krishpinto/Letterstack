@@ -88,7 +88,7 @@ export function TypeScaleFields({
             <span className="text-xs font-medium">{label}</span>
             <span className="truncate text-[11px] text-muted-foreground">{hint}</span>
           </div>
-          <div className="grid grid-cols-[1fr_1.5fr_1fr_1fr] gap-1.5">
+          <div className="grid grid-cols-[56px_minmax(0,1fr)_56px_56px] gap-1.5">
             <NumberCell
               label="Size"
               value={shown[role].size}
@@ -104,7 +104,7 @@ export function TypeScaleFields({
                 onValueChange={(v) => setRole(role, { weight: Number(v) })}
               >
                 <SelectTrigger size="sm" className="h-7 w-full px-2 text-xs" aria-label={`${label} weight`}>
-                  <SelectValue />
+                  <SelectValue>{shown[role].weight}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {FONT_WEIGHTS.map((w) => (
@@ -168,7 +168,7 @@ function NumberCell({
             onChange(Math.min(max, Math.max(min, Math.round(n * 100) / 100)));
           }
         }}
-        className="h-7 px-2 text-xs tabular-nums"
+        className="h-7 px-1.5 text-xs tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
     </label>
   );

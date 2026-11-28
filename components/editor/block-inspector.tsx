@@ -187,7 +187,7 @@ export function BlockInspector({
                 {block.type === "video"       && <VideoBlockFields       block={block} onChange={setBlock} />}
                 {block.type === "social"      && <SocialBlockFields      block={block} onChange={setBlock} />}
                 {block.type === "logo"        && <LogoBlockFields        block={block} onChange={setBlock} />}
-                {block.type === "footer"      && <FooterBlockFields      block={block} onChange={setBlock} />}
+                {block.type === "footer"      && <FooterBlockFields      block={block} document={document} onChange={setBlock} />}
                 {block.type === "badge"       && <BadgeBlockFields       block={block} document={document} onChange={setBlock} />}
                 {block.type === "divider" && (
                   <Field>
@@ -659,7 +659,65 @@ function ArticleCardBlockFields({
             { value: "right", label: "Right" },
           ]}
         />
+        <FieldDescription>On phones the image stacks above the text.</FieldDescription>
       </Field>
+
+      <Separator />
+
+      <Field>
+        <div className="flex items-center justify-between gap-2">
+          <FieldTitle>Card style</FieldTitle>
+          {(block.cardBackground !== undefined ||
+            block.cardBorderColor !== undefined ||
+            block.cardRadius !== undefined ||
+            block.cardPadding !== undefined ||
+            block.imageRadius !== undefined) && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              onClick={() =>
+                setArticle({
+                  cardBackground: undefined,
+                  cardBorderColor: undefined,
+                  cardRadius: undefined,
+                  cardPadding: undefined,
+                  imageRadius: undefined,
+                })
+              }
+            >
+              Reset
+            </Button>
+          )}
+        </div>
+      </Field>
+      <ColorField
+        label="Background"
+        value={block.cardBackground}
+        fallback="#ffffff"
+        placeholder="None"
+        onChange={(cardBackground) => setArticle({ cardBackground })}
+      />
+      <ColorField
+        label="Border"
+        value={block.cardBorderColor}
+        fallback="#e5e5e5"
+        placeholder="None"
+        onChange={(cardBorderColor) => setArticle({ cardBorderColor })}
+      />
+      <SliderField
+        label="Corner radius" value={block.cardRadius ?? 0} min={0} max={32} step={1} suffix="px"
+        onChange={(cardRadius) => setArticle({ cardRadius })}
+      />
+      <SliderField
+        label="Inner padding" value={block.cardPadding ?? 0} min={0} max={40} step={2} suffix="px"
+        onChange={(cardPadding) => setArticle({ cardPadding })}
+      />
+      <SliderField
+        label="Image corners" value={block.imageRadius ?? 4} min={0} max={32} step={1} suffix="px"
+        onChange={(imageRadius) => setArticle({ imageRadius })}
+      />
 
       <Separator />
 
@@ -1094,20 +1152,57 @@ function LogoBlockFields({
 }
 
 function FooterBlockFields({
-  block, onChange,
-}: { block: FooterBlock; onChange: (u: (b: EmailBlock) => EmailBlock) => void }) {
+  block, document, onChange,
+}: {
+  block: FooterBlock;
+  document: EmailDocument;
+  onChange: (u: (b: EmailBlock) => EmailBlock) => void;
+}) {
+  const set = (patch: Partial<FooterBlock>) => onChange((b) => ({ ...b, ...patch }) as FooterBlock);
   return (
     <>
       <Field>
         <FieldLabel htmlFor="footer-co">Company name</FieldLabel>
         <Input id="footer-co" value={block.companyName}
-          onChange={(e) => onChange((b) => ({ ...b, companyName: e.target.value }) as FooterBlock)} />
+          onChange={(e) => set({ companyName: e.target.value })} />
       </Field>
       <Field>
         <FieldLabel htmlFor="footer-addr">Address</FieldLabel>
         <Input id="footer-addr" value={block.address}
-          onChange={(e) => onChange((b) => ({ ...b, address: e.target.value }) as FooterBlock)} />
+          onChange={(e) => set({ address: e.target.value })} />
+        <FieldDescription>A postal address is required in marketing email.</FieldDescription>
       </Field>
+
+      <Separator />
+
+      <Field>
+        <FieldTitle>Footer style</FieldTitle>
+        <FieldDescription>
+          The unsubscribe link is always added below the footer and takes this styling.
+        </FieldDescription>
+      </Field>
+      <ColorField
+        label="Band colour"
+        value={block.backgroundColor}
+        fallback={document.settings.contentColor}
+        placeholder="None"
+        onChange={(backgroundColor) => set({ backgroundColor })}
+      />
+      <ColorField
+        label="Text colour"
+        value={block.textColor}
+        fallback="#888888"
+        placeholder="Muted grey"
+        onChange={(textColor) => set({ textColor })}
+      />
+      <ColorField
+        label="Link colour"
+        value={block.linkColor}
+        fallback={block.textColor ?? "#999999"}
+        placeholder="Same as text"
+        onChange={(linkColor) => set({ linkColor })}
+      />
+      <AlignmentField value={block.align ?? "center"} onChange={(align) => set({ align })} />
     </>
   );
 }

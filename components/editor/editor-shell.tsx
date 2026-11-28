@@ -51,6 +51,8 @@ import { FormattingToolbar } from "@/components/editor/formatting-toolbar"
 import { SortableBlockList } from "@/components/editor/sortable-block-list"
 import { StylesPanel } from "@/components/editor/styles-panel"
 import { useWebFonts } from "@/components/editor/font-select"
+import { EmailSizeNotice, useCompiledSize } from "@/components/editor/email-size-notice"
+import { GMAIL_CLIP_MESSAGE, formatKb, gmailClipRisk, htmlBytes } from "@/lib/email/size"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -1403,7 +1405,12 @@ function EmailHtmlPane({
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex shrink-0 items-center justify-between border-b px-4 py-2">
         <p className="text-xs font-medium text-muted-foreground">
-          Compiled email HTML — exactly what gets sent
+          Compiled email HTML — exactly what gets sent · {formatKb(htmlBytes(html))}
+          {gmailClipRisk(htmlBytes(html)) !== "ok" && (
+            <span className="ml-2 font-semibold text-amber-600 dark:text-amber-400">
+              {GMAIL_CLIP_MESSAGE}
+            </span>
+          )}
         </p>
         <Button
           type="button"
@@ -1681,6 +1688,7 @@ function EmailCanvas({
     document.settings.headingFontFamily,
     ...document.blocks.map((block) => (block.type === "heading" ? block.fontFamily : undefined)),
   ])
+  const compiledBytes = useCompiledSize(document)
   return (
     <section
       className="flex min-h-0 flex-1 overflow-hidden [&_.ls-hover-drag-handle]:hidden [&_.ls-selected-block-highlight]:shadow-[inset_0_0_0_2px_var(--primary),0_0_0_3px_color-mix(in_oklch,var(--primary),transparent_78%)]"
@@ -1718,6 +1726,9 @@ function EmailCanvas({
           }}
         >
           <SortableBlockList />
+        </div>
+        <div className="pointer-events-none sticky bottom-4 z-30 mt-6 flex w-full justify-center">
+          <EmailSizeNotice bytes={compiledBytes} />
         </div>
       </div>
     </section>

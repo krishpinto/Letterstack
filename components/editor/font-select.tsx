@@ -81,8 +81,7 @@ export function FontSelect({
       </Select>
       {web && (
         <FieldDescription>
-          Gmail and Outlook show {web.fallback} instead: they don&apos;t load web fonts.
-          Apple Mail and iOS Mail show {web.label}.
+          {`Gmail and Outlook show ${web.fallback}. Apple Mail and iOS Mail show ${web.label}.`}
         </FieldDescription>
       )}
     </Field>

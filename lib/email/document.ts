@@ -184,6 +184,17 @@ export type ArticleCardBlock = BaseBlock<"articleCard"> & {
   ctaStyle: ArticleCtaStyle;
   linkUrl: string;
   linkLabel: string;
+  // Card styling, all optional: without any of them the card is the plain
+  // row it always was.
+  cardBackground?: string;
+  /** A 1px border in this colour. */
+  cardBorderColor?: string;
+  /** px */
+  cardRadius?: number;
+  /** px, inside the card on every side. */
+  cardPadding?: number;
+  /** px; 4 when unset. */
+  imageRadius?: number;
 };
 
 export type ArticleCtaStyle = "link" | "button";
@@ -228,7 +239,13 @@ export type LogoBlock = BaseBlock<"logo"> & {
 
 export type FooterBlock = BaseBlock<"footer"> & {
   companyName: string;
+  /** Required by anti-spam law; always rendered. */
   address: string;
+  // Styling, all optional. With any of these (or the block's own background
+  // or text colour) the compiler's unsubscribe line takes the same styling.
+  align?: TextAlign;
+  /** Colour of the unsubscribe link; the footer text colour when unset. */
+  linkColor?: string;
   /** Legacy: old saved documents may carry this; the compiler now appends its
    * own unsubscribe section to every email instead of rendering this. */
   unsubscribeText?: string;

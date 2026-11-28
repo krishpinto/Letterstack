@@ -473,8 +473,14 @@ export function CanvasBlockPreview({
           src={block.imageSrc || "https://placehold.co/280x180/e8e8e8/888888?text=Image"}
           alt={block.imageAlt}
           className="aspect-[4/3] w-full rounded-md object-cover"
+          style={block.imageRadius !== undefined ? { borderRadius: block.imageRadius } : undefined}
         />
       );
+      const framed =
+        block.cardBackground !== undefined ||
+        block.cardBorderColor !== undefined ||
+        block.cardRadius !== undefined ||
+        block.cardPadding !== undefined;
       const articleCta =
         showCta && (block.linkLabel || block.linkUrl) ? (
           ctaStyle === "button" ? (
@@ -509,6 +515,16 @@ export function CanvasBlockPreview({
                 ? "grid-cols-[40%_minmax(0,1fr)]"
                 : "grid-cols-[minmax(0,1fr)_40%]",
             )}
+            style={
+              framed
+                ? {
+                    background: block.cardBackground,
+                    border: block.cardBorderColor ? `1px solid ${block.cardBorderColor}` : undefined,
+                    borderRadius: block.cardRadius,
+                    padding: block.cardPadding,
+                  }
+                : undefined
+            }
           >
             {block.imagePosition === "left" && articleImage}
             <div className="flex min-w-0 flex-col justify-start">
@@ -764,7 +780,37 @@ export function CanvasBlockPreview({
         </div>
       );
 
-    case "footer":
+    case "footer": {
+      const styled =
+        block.backgroundColor !== undefined ||
+        block.textColor !== undefined ||
+        block.linkColor !== undefined ||
+        block.align !== undefined;
+      if (styled) {
+        const color = block.textColor ?? "#888888";
+        return (
+          <div
+            style={{
+              padding: `24px ${s.padding}px`,
+              fontFamily: s.fontFamily,
+              textAlign: block.align ?? "center",
+              color,
+            }}
+            className={cn(!block.backgroundColor && "border-t border-foreground/5")}
+          >
+            <p className="text-[13px]">© {block.companyName}</p>
+            <p className="mt-1 text-xs">{block.address}</p>
+            {/* What the compiler appends under a styled footer. */}
+            <p className="mt-5 text-xs leading-normal" style={{ color: block.textColor ?? "#999999" }}>
+              You received this email because you are subscribed to updates.
+              <br />
+              <span className="underline" style={{ color: block.linkColor ?? block.textColor ?? "#999999" }}>
+                Unsubscribe
+              </span>
+            </p>
+          </div>
+        );
+      }
       return (
         <div
           style={{ padding: `20px ${s.padding}px`, fontFamily: s.fontFamily, textAlign: "center" }}
@@ -774,6 +820,7 @@ export function CanvasBlockPreview({
           <p className="mt-0.5 text-xs text-muted-foreground/70">{block.address}</p>
         </div>
       );
+    }
 
     case "rawHtml": {
       if (editable) {

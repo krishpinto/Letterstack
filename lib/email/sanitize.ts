@@ -509,6 +509,11 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
         ctaStyle: oneOf(block.ctaStyle, ["link", "button"] as const, "link"),
         linkUrl: sanitizeUrl(block.linkUrl),
         linkLabel: text(block.linkLabel),
+        cardBackground: safeColor(block.cardBackground),
+        cardBorderColor: safeColor(block.cardBorderColor),
+        cardRadius: optionalNumber(block.cardRadius, 0, 100),
+        cardPadding: optionalNumber(block.cardPadding, 0, 100),
+        imageRadius: optionalNumber(block.imageRadius, 0, 100),
       };
     case "rawHtml":
       return {
@@ -549,6 +554,8 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
         type: "footer",
         companyName: text(block.companyName),
         address: text(block.address),
+        align: block.align === undefined ? undefined : align,
+        linkColor: safeColor(block.linkColor),
       };
     case "badge":
       return {
