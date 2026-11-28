@@ -11,7 +11,9 @@ import { retargetFlowSender } from "@/lib/automations/senders";
 import type { AutomationFlow } from "@/lib/automations/flow";
 import {
   effectiveSharedAddress,
+  isSharedDomainAddress,
   nextChangeAllowedAt,
+  resolveReplyTo,
   sharedAddressFor,
 } from "@/lib/send/shared-sender";
 
@@ -87,6 +89,21 @@ export async function getOwnerEmail(organizationId: string): Promise<string | nu
     )
     .limit(1);
   return row?.email ?? null;
+}
+
+/**
+ * The Reply-To for one send (see resolveReplyTo). Looks the owner up only
+ * when nothing else applies, so sends with a Reply-To cost no extra query.
+ */
+export async function replyToForSend(
+  organizationId: string,
+  fromEmail: string,
+  replyTo: string | null | undefined,
+  defaultReplyTo: string | null | undefined,
+): Promise<string | undefined> {
+  const known = resolveReplyTo({ fromEmail, replyTo, defaultReplyTo });
+  if (known || !isSharedDomainAddress(fromEmail)) return known;
+  return resolveReplyTo({ fromEmail, ownerEmail: await getOwnerEmail(organizationId) });
 }
 
 /** Whether another workspace already holds `localPart`. */

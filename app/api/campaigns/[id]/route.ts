@@ -17,9 +17,10 @@ import { isEmailDocument, normalizeDocument } from "@/lib/email/document";
 import { sanitizeEmailDocument } from "@/lib/email/sanitize";
 import { deleteCampaign, getCampaignForUser, updateCampaignDraft } from "@/db/campaigns";
 import { getCampaignVersion, updateCampaignDraftAtVersion } from "@/db/content-version";
-import { listVerifiedSendingDomains } from "@/db/sending-domains";
 import { listMailboxesForUser } from "@/db/connected-mailboxes";
 import { isAllowedFromEmail } from "@/lib/send/sender-identity";
+import { isSharedDomainAddress } from "@/lib/send/shared-sender";
+import { getSenderPolicy } from "@/db/shared-sender";
 import { currentUserId } from "@/lib/auth-helpers";
 import { isCampaignEditable } from "@/lib/editor/campaign-editable";
 import { resolveEditorFields, withCampaignFields } from "@/lib/editor/campaign-fields";
@@ -88,8 +89,8 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ id: strin
       nextFromEmail !== existing.fromEmail
     ) {
       const organizationId = existing.organizationId;
-      const [verifiedDomains, mailboxes] = await Promise.all([
-        listVerifiedSendingDomains(organizationId),
+      const [{ verifiedDomains, sharedAddress }, mailboxes] = await Promise.all([
+        getSenderPolicy(organizationId),
         listMailboxesForUser(userId, organizationId),
       ]);
       const activeMailboxes = mailboxes.filter((m) => m.status === "active");
@@ -100,7 +101,7 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ id: strin
       const requestedMailbox = activeMailboxes.find((m) => m.email.toLowerCase() === normalized);
       const mailboxEmails = activeMailboxes.map((m) => m.email);
 
-      if (!isAllowedFromEmail(normalized, verifiedDomains, mailboxEmails)) {
+      if (!isAllowedFromEmail(normalized, verifiedDomains, mailboxEmails, sharedAddress)) {
         return NextResponse.json(
           {
             ok: false,
@@ -114,7 +115,7 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ id: strin
       if (requestedMailbox) {
         senderType = "mailbox";
         mailboxId = requestedMailbox.id;
-      } else if (normalized === (process.env.MAIL_FROM ?? "").toLowerCase()) {
+      } else if (isSharedDomainAddress(normalized)) {
         senderType = "shared";
         mailboxId = null;
       } else {

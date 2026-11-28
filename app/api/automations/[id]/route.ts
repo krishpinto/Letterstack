@@ -4,7 +4,7 @@ import {
   getAutomation,
   updateAutomation,
 } from "@/db/automations";
-import { listVerifiedSendingDomains } from "@/db/sending-domains";
+import { getSenderPolicy } from "@/db/shared-sender";
 import { isValidFlow, type AutomationFlow } from "@/lib/automations/flow";
 import { disallowedSenders, withNormalizedSenders } from "@/lib/automations/senders";
 import { enableProblem } from "@/lib/automations/validate";
@@ -99,12 +99,13 @@ export async function PATCH(
     // older flow re-checks it too, since its domain may have been removed.
     if (patch.flow || patch.status === "enabled") {
       const flow = patch.flow ?? (existing.flow as AutomationFlow);
-      const bad = disallowedSenders(flow, await listVerifiedSendingDomains(organizationId));
+      const { verifiedDomains, sharedAddress } = await getSenderPolicy(organizationId);
+      const bad = disallowedSenders(flow, verifiedDomains, sharedAddress);
       if (bad.length > 0) {
         return NextResponse.json(
           {
             ok: false,
-            error: `Automations can only send from the shared address or an address on one of this workspace's verified domains. Not allowed: ${bad.join(", ")}`,
+            error: `Automations can only send from the workspace's LetterStack address or an address on one of its verified domains. Not allowed: ${bad.join(", ")}`,
           },
           { status: 400 },
         );

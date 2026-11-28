@@ -199,6 +199,12 @@ export function isSharedDomainAddress(email: string): boolean {
   return email.slice(at + 1).trim().toLowerCase() === baseSendingDomain().toLowerCase();
 }
 
+/** Why a send from the shared domain is refused while the workspace is paused. */
+export const SHARED_SENDER_PAUSED_MESSAGE =
+  "Sending from the shared LetterStack domain is paused for this workspace because a recent campaign " +
+  "drew too many spam complaints. Those complaints count against every workspace on the shared domain. " +
+  "Send from your own domain or a connected Gmail account, or contact us to review the pause.";
+
 /** When a workspace that last changed its address at `changedAt` may change it again. */
 export function nextChangeAllowedAt(changedAt: Date | null): Date | null {
   if (!changedAt) return null;

@@ -16,7 +16,6 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   emailTemplates,
-  organizations,
   recipientCategories,
   recipients,
 } from "@/db/schema";
@@ -29,6 +28,8 @@ import {
 import { isSuppressedForOrganization } from "@/db/suppression";
 import { tryReserveSendQuota } from "@/db/organizations";
 import { listVerifiedSendingDomains } from "@/db/sending-domains";
+import { getSharedSender, replyToForSend } from "@/db/shared-sender";
+import { isSharedDomainAddress } from "@/lib/send/shared-sender";
 import { compileEmailDocument } from "@/lib/email/compiler";
 import { normalizeDocument, type EmailDocument } from "@/lib/email/document";
 import { resolveTemplateVariables } from "@/lib/email/templates";
@@ -338,10 +339,15 @@ async function executeSendEmail(
   // Re-checked here, not only on save: a flow saved before the check
   // existed, or whose domain has since been removed, must not send.
   const fromEmail = normalizeSender(config.fromEmail);
-  if (
-    !isAllowedAutomationSender(fromEmail, await listVerifiedSendingDomains(organizationId))
-  ) {
+  const [verifiedDomains, shared] = await Promise.all([
+    listVerifiedSendingDomains(organizationId),
+    getSharedSender(organizationId),
+  ]);
+  if (!isAllowedAutomationSender(fromEmail, verifiedDomains, shared?.ownAddress ?? null)) {
     return `sender ${fromEmail} not allowed for this workspace — skipped`;
+  }
+  if (shared?.pausedAt && isSharedDomainAddress(fromEmail)) {
+    return `sending from the shared domain is paused for this workspace — skipped`;
   }
   if (await isSuppressedForOrganization(organizationId, contact.email)) {
     return `suppressed ${contact.email} — skipped`;
@@ -355,20 +361,22 @@ async function executeSendEmail(
     return "template missing — skipped";
   }
 
-  const [organization] = await db
-    .select({ name: organizations.name })
-    .from(organizations)
-    .where(eq(organizations.id, organizationId));
-
   // Build the whole message before claiming the step, so nothing between the
   // claim and the SES call can fail except SES itself.
   const doc = normalizeDocument(
     JSON.parse(JSON.stringify(template.document)) as EmailDocument,
   );
   resolveTemplateVariables(doc, {
-    organization: organization?.name || config.fromName || "our team",
+    organization: shared?.organizationName || config.fromName || "our team",
   });
   const compiled = compileEmailDocument(doc);
+
+  // The shared domain has no inbox, so replies go to the workspace default
+  // or its owner. Automation steps have no Reply-To of their own.
+  const replyTo = await replyToForSend(organizationId, fromEmail, null, shared?.defaultReplyTo);
+  // The workspace's sender name, never ours, when the step left it empty.
+  const fromName =
+    config.fromName || shared?.defaultFromName || shared?.organizationName || "LetterStack";
 
   const base = appBaseUrl();
   const personalized = personalizeUnsubscribe(
@@ -398,8 +406,9 @@ async function executeSendEmail(
       subject: doc.subject || template.subject || template.name,
       html: personalized.html,
       text: personalized.text,
-      fromName: config.fromName || "LetterStack",
+      fromName,
       fromEmail,
+      replyTo,
       listUnsubscribeUrl: unsubscribeOneClickUrl(base, organizationId, contact.userId, contact.email),
       tags: [{ name: "automationId", value: automationId }],
     });

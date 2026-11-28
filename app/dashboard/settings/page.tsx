@@ -14,6 +14,7 @@ import {
 import { listPendingInvitesForOrganization } from "@/db/invites";
 import { listMailboxesForUser } from "@/db/connected-mailboxes";
 import { listSendingDomains } from "@/db/sending-domains";
+import { getSharedSender } from "@/db/shared-sender";
 import { listRecipientsForOrganization } from "@/db/recipients";
 import { currentOrganizationId, currentUserId } from "@/lib/auth-helpers";
 import { isAdmin } from "@/lib/admin";
@@ -48,6 +49,7 @@ export default async function SettingsPage({
     senderDefaults,
     mailboxes,
     passwordSet,
+    sharedSender,
   ] = await Promise.all([
     getUserProfile(userId),
     getOrganizationForUser(userId, organizationId),
@@ -60,6 +62,7 @@ export default async function SettingsPage({
     getSenderDefaults(organizationId),
     listMailboxesForUser(userId, organizationId),
     hasPassword(userId),
+    getSharedSender(organizationId),
   ]);
 
   if (!profile || !organization) redirect("/dashboard");
@@ -103,7 +106,7 @@ export default async function SettingsPage({
         }}
         sending={{
           defaults: senderDefaults,
-          sharedFromEmail: process.env.MAIL_FROM ?? "",
+          sharedFromEmail: sharedSender?.address || (process.env.MAIL_FROM ?? ""),
           // Split here rather than in the panel so the panel never has to
           // know that "verified" is stored as a nullable timestamp.
           verifiedDomains: domains.filter((d) => d.verifiedAt).map((d) => d.domain),

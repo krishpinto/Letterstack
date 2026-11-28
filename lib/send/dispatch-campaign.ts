@@ -25,6 +25,7 @@ import {
   tryReserveMailboxQuota,
 } from "@/db/connected-mailboxes";
 import { listVerifiedSendingDomains } from "@/db/sending-domains";
+import { getSharedSender, replyToForSend } from "@/db/shared-sender";
 import { notifyAdminsOfCampaignSend } from "@/lib/admin-notify";
 import { notifyCampaignFailed } from "@/lib/notifications/campaign-notifications";
 import { publishSesBatches, type FrozenContent, type QueueResult } from "./send-campaign";
@@ -32,6 +33,7 @@ import { publishGmailRun } from "./gmail-campaign";
 import { settleCampaign } from "./qstash-worker";
 import { RESUME_COOLDOWN_MS } from "./send-policy";
 import { isAllowedFromEmail } from "./sender-identity";
+import { isSharedDomainAddress, SHARED_SENDER_PAUSED_MESSAGE } from "./shared-sender";
 
 /**
  * A send the user has to fix before it can go: no recipients, not enough
@@ -100,12 +102,18 @@ async function sesChannel(campaign: Campaign): Promise<Channel> {
   // or one on this org's verified domains. A Gmail address here (a reused
   // Gmail campaign that lost its sender type) would be rejected by SES for
   // every recipient, one quota unit at a time, so refuse before reserving.
-  const verifiedDomains = await listVerifiedSendingDomains(campaign.organizationId);
-  if (!isAllowedFromEmail(campaign.fromEmail, verifiedDomains)) {
+  const [verifiedDomains, shared] = await Promise.all([
+    listVerifiedSendingDomains(campaign.organizationId),
+    getSharedSender(campaign.organizationId),
+  ]);
+  if (!isAllowedFromEmail(campaign.fromEmail, verifiedDomains, [], shared?.ownAddress ?? null)) {
     throw new SendRefusedError(
       `This campaign sends from ${campaign.fromEmail}, which isn't a verified sender for this workspace. ` +
         `Choose a sender on the campaign, then send again.`,
     );
+  }
+  if (shared?.pausedAt && isSharedDomainAddress(campaign.fromEmail)) {
+    throw new SendRefusedError(SHARED_SENDER_PAUSED_MESSAGE);
   }
 
   const content: FrozenContent = {
@@ -114,9 +122,15 @@ async function sesChannel(campaign: Campaign): Promise<Channel> {
     text: campaign.textSnapshot,
     fromName: campaign.fromName,
     fromEmail: campaign.fromEmail,
-    // sendCampaignBatch passes this to SES as ReplyToAddresses. It was left
-    // out here, so SES campaigns ignored the reply-to their owner had set.
-    replyTo: campaign.replyTo ?? undefined,
+    // sendCampaignBatch passes this to SES as ReplyToAddresses. On the
+    // shared domain, which has no inbox, an empty one falls back to the
+    // workspace default and then the owner (see resolveReplyTo).
+    replyTo: await replyToForSend(
+      campaign.organizationId,
+      campaign.fromEmail,
+      campaign.replyTo,
+      shared?.defaultReplyTo,
+    ),
   };
   return {
     reserve: (count) => reserveOrgQuota(campaign.organizationId, count),
