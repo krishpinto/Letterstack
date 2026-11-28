@@ -249,6 +249,26 @@ export async function claimSharedLocalPart(
 }
 
 /**
+ * Pause the shared sender of the workspace that sent `campaignId`, if that
+ * campaign went out from the shared domain. A campaign from the workspace's
+ * own domain or Gmail only hurts that domain or mailbox, so it pauses
+ * nothing here. Returns whether a pause was newly set.
+ */
+export async function pauseSharedSenderForCampaign(campaignId: string): Promise<boolean> {
+  const [row] = await db
+    .select({
+      organizationId: campaigns.organizationId,
+      fromEmail: campaigns.fromEmail,
+      senderType: campaigns.senderType,
+    })
+    .from(campaigns)
+    .where(eq(campaigns.id, campaignId))
+    .limit(1);
+  if (!row || row.senderType === "mailbox" || !isSharedDomainAddress(row.fromEmail)) return false;
+  return pauseSharedSender(row.organizationId);
+}
+
+/**
  * Stop the workspace sending from the shared domain. Idempotent: the first
  * pause's timestamp is kept. Returns whether this call did the pausing.
  */

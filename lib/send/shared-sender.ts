@@ -205,6 +205,20 @@ export const SHARED_SENDER_PAUSED_MESSAGE =
   "drew too many spam complaints. Those complaints count against every workspace on the shared domain. " +
   "Send from your own domain or a connected Gmail account, or contact us to review the pause.";
 
+/**
+ * When one campaign's complaints pause its workspace's shared sender: at
+ * Amazon's own review level (0.5%), and never on fewer than three complaints,
+ * so one annoyed reader on a small list cannot pause a workspace. Below this
+ * the existing deliverability alert (0.1%) only warns.
+ */
+export const SHARED_PAUSE_COMPLAINT_RATE = 0.005;
+export const SHARED_PAUSE_MIN_COMPLAINTS = 3;
+
+export function shouldPauseSharedSender(complained: number, total: number): boolean {
+  if (total <= 0 || complained < SHARED_PAUSE_MIN_COMPLAINTS) return false;
+  return complained / total >= SHARED_PAUSE_COMPLAINT_RATE;
+}
+
 /** When a workspace that last changed its address at `changedAt` may change it again. */
 export function nextChangeAllowedAt(changedAt: Date | null): Date | null {
   if (!changedAt) return null;

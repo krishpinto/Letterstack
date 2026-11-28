@@ -9,6 +9,7 @@ import {
   nextChangeAllowedAt,
   resolveReplyTo,
   sharedAddressFor,
+  shouldPauseSharedSender,
   suggestLocalPart,
 } from "./shared-sender";
 
@@ -197,5 +198,21 @@ describe("resolveReplyTo", () => {
 
   it("returns undefined when there is nowhere to send replies", () => {
     expect(resolveReplyTo({ fromEmail: "kripsy@letterstack.site" })).toBeUndefined();
+  });
+});
+
+describe("shouldPauseSharedSender", () => {
+  it("pauses at 0.5% complaints", () => {
+    expect(shouldPauseSharedSender(5, 1000)).toBe(true);
+    expect(shouldPauseSharedSender(4, 1000)).toBe(false);
+  });
+
+  it("never pauses on fewer than three complaints", () => {
+    expect(shouldPauseSharedSender(2, 60)).toBe(false);
+    expect(shouldPauseSharedSender(3, 60)).toBe(true);
+  });
+
+  it("ignores an empty audience", () => {
+    expect(shouldPauseSharedSender(3, 0)).toBe(false);
   });
 });
