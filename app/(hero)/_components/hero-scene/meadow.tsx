@@ -54,7 +54,9 @@ export function Meadow({
   return (
     <section
       className={cn(
-        "relative w-full scroll-mt-14 overflow-hidden border-b border-neutral-200",
+        // No rule under the scene: the hills fade to white and the product
+        // box below picks up from there.
+        "relative w-full scroll-mt-14 overflow-hidden",
         className,
       )}
       {...props}
@@ -174,25 +176,8 @@ export function Meadow({
         />
       </div>
 
-      {/* ── The page rails, continued through the scene ── */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 left-1/2 hidden w-full max-w-[1200px] -translate-x-1/2 sm:block"
-      >
-        {["left-0", "right-0"].map((side) => (
-          <div
-            key={side}
-            className={cn("absolute inset-y-0 w-px", side)}
-            style={{
-              // By day the rails run down the white sky and fade out before
-              // they reach the hills; a line through the hills read as a seam.
-              background: day
-                ? "linear-gradient(to bottom, #e5e5e5 0%, #e5e5e5 38%, transparent 62%)"
-                : "rgba(255,255,255,0.14)",
-            }}
-          />
-        ))}
-      </div>
+      {/* No page rails in the scene: the hero is one open picture, and the
+          grid's side lines start below it (see product-preview.tsx). */}
 
       {/* ── Copy ── */}
       {/* No z-index here on purpose: a z-index would make this a stacking

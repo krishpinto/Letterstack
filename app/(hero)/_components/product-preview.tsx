@@ -131,10 +131,26 @@ export function ProductPreview() {
   const running = touring && onScreen && !hovered;
 
   return (
-    <Frame id="product" className="relative" innerClassName="px-3 pb-10 sm:px-4 sm:pb-12">
+    <Frame
+      id="product"
+      className="relative"
+      innerClassName="relative px-3 pb-10 sm:border-x-0 sm:px-4 sm:pb-12"
+    >
       {/* Only the box is pulled up, over the foot of the hero's hills, so the
-          product sits in the scene. The frame itself (and its side rails)
-          still starts at the hero's bottom edge. */}
+          product sits in the scene. The frame itself still starts at the
+          hero's bottom edge. */}
+      {/* This is where the page's side rails begin. They fade in below the
+          top of the box instead of starting hard at the hero's edge, so no
+          stub of line pokes out beside the box over the hills. */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden sm:block">
+        {["left-0", "right-0"].map((side) => (
+          <div
+            key={side}
+            className={cn("absolute inset-y-0 w-px", side)}
+            style={{ background: "linear-gradient(to bottom, transparent 0, #e5e5e5 280px)" }}
+          />
+        ))}
+      </div>
       <h2 className="sr-only">Product tour</h2>
       <div
         ref={sectionRef}
