@@ -18,6 +18,8 @@ import { getOrganizationForUser, getSenderDefaults } from "@/db/organizations";
 import { listVerifiedSendingDomains } from "@/db/sending-domains";
 import { listMailboxesForUser } from "@/db/connected-mailboxes";
 import { isAllowedFromEmail, SENDING_LOCALPART } from "@/lib/send/sender-identity";
+import { isSharedDomainAddress } from "@/lib/send/shared-sender";
+import { getSharedSender } from "@/db/shared-sender";
 import { currentOrganizationId, currentUserId } from "@/lib/auth-helpers";
 
 export const runtime = "nodejs";
@@ -58,21 +60,25 @@ export async function POST(request: Request) {
     const name = typeof body?.name === "string" && body.name.trim() ? body.name.trim() : "Untitled Campaign";
     const templateId = typeof body?.templateId === "string" ? body.templateId : "blank";
 
-    const [organization, verifiedDomains, mailboxes, senderDefaults] = await Promise.all([
+    const [organization, verifiedDomains, mailboxes, senderDefaults, shared] = await Promise.all([
       getOrganizationForUser(userId, organizationId),
       listVerifiedSendingDomains(organizationId),
       listMailboxesForUser(userId, organizationId),
       getSenderDefaults(organizationId),
+      getSharedSender(organizationId),
     ]);
+    // The workspace's own address on the shared domain, when it has one.
+    const sharedAddress = shared?.ownAddress ?? null;
     const activeMailboxes = mailboxes.filter((m) => m.status === "active");
 
     // Sender: the caller's choice if it's one they're allowed to use, else
-    // the org's first verified custom domain, else the shared default.
+    // the org's first verified custom domain, else the workspace's address
+    // on the shared domain (its own, or the platform default).
     const requestedFrom =
       typeof body?.fromEmail === "string" ? body.fromEmail.trim().toLowerCase() : "";
     let fromEmail = verifiedDomains[0]
       ? `${SENDING_LOCALPART}@${verifiedDomains[0]}`
-      : process.env.MAIL_FROM!;
+      : (shared?.address || process.env.MAIL_FROM!);
     let senderType = verifiedDomains[0] ? "domain" : "shared";
     let mailboxId: string | null = null;
     if (requestedFrom) {
@@ -83,7 +89,7 @@ export async function POST(request: Request) {
         (m) => m.email.toLowerCase() === requestedFrom,
       );
       const mailboxEmails = activeMailboxes.map((m) => m.email);
-      if (!isAllowedFromEmail(requestedFrom, verifiedDomains, mailboxEmails)) {
+      if (!isAllowedFromEmail(requestedFrom, verifiedDomains, mailboxEmails, sharedAddress)) {
         return NextResponse.json(
           {
             ok: false,
@@ -97,7 +103,7 @@ export async function POST(request: Request) {
       if (requestedMailbox) {
         senderType = "mailbox";
         mailboxId = requestedMailbox.id;
-      } else if (requestedFrom === (process.env.MAIL_FROM ?? "")) {
+      } else if (isSharedDomainAddress(requestedFrom)) {
         senderType = "shared";
       } else {
         senderType = "domain";

@@ -3,6 +3,7 @@ import type { AutomationFlow } from "./flow";
 import {
   disallowedSenders,
   isAllowedAutomationSender,
+  retargetFlowSender,
   withNormalizedSenders,
 } from "./senders";
 
@@ -78,5 +79,34 @@ describe("withNormalizedSenders", () => {
       fromEmail: "hello@acme.org",
     });
     expect(flow.nodes.t).toEqual(flowWithSenders("x").nodes.t);
+  });
+});
+
+describe("shared-domain address", () => {
+  it("allows the workspace's own address and refuses another's", () => {
+    expect(isAllowedAutomationSender("kripsy@letterstack.site", [], "kripsy@letterstack.site")).toBe(true);
+    expect(isAllowedAutomationSender("other@letterstack.site", [], "kripsy@letterstack.site")).toBe(false);
+    expect(
+      disallowedSenders(
+        flowWithSenders("kripsy@letterstack.site", "other@letterstack.site"),
+        [],
+        "kripsy@letterstack.site",
+      ),
+    ).toEqual(["other@letterstack.site"]);
+  });
+});
+
+describe("retargetFlowSender", () => {
+  it("moves only the steps that used the old address", () => {
+    const flow = flowWithSenders("Newsletter@letterstack.site", "hello@acme.org");
+    const next = retargetFlowSender(flow, "newsletter@letterstack.site", "kripsy@letterstack.site");
+    expect(next).not.toBeNull();
+    expect((next!.nodes.s0.config as { fromEmail: string }).fromEmail).toBe("kripsy@letterstack.site");
+    expect((next!.nodes.s1.config as { fromEmail: string }).fromEmail).toBe("hello@acme.org");
+    expect(next!.nodes.t).toBe(flow.nodes.t);
+  });
+
+  it("returns null when no step used the old address", () => {
+    expect(retargetFlowSender(flowWithSenders("hello@acme.org"), "newsletter@letterstack.site", "k@l.s")).toBeNull();
   });
 });

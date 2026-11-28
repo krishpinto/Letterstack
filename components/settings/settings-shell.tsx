@@ -85,6 +85,7 @@ type PendingInvite = { id: string; email: string; role: string; createdAt: strin
 type Sending = {
   defaults: SendingDefaults;
   sharedFromEmail: string;
+  sharedFromIsOwn: boolean;
   verifiedDomains: string[];
   unverifiedDomains: string[];
   mailboxes: SendingMailbox[];
@@ -263,6 +264,7 @@ export function SettingsShell({
               organizationName={organization.name}
               initialDefaults={sending.defaults}
               sharedFromEmail={sending.sharedFromEmail}
+              sharedFromIsOwn={sending.sharedFromIsOwn}
               verifiedDomains={sending.verifiedDomains}
               unverifiedDomains={sending.unverifiedDomains}
               mailboxes={sending.mailboxes}

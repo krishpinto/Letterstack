@@ -12,6 +12,7 @@ import { getCampaignForUser } from "@/db/campaigns";
 import { getSendUsage, releaseSendQuota, tryReserveSendQuota } from "@/db/organizations";
 import { tryConsumeRateLimit } from "@/db/rate-limits";
 import { isSuppressedForOrganization } from "@/db/suppression";
+import { getSharedSender, replyToForSend } from "@/db/shared-sender";
 import { sendEmail } from "@/lib/send/ses";
 import { appBaseUrl } from "@/lib/send/qstash";
 import { assertCampaignCanSend, SendRefusedError } from "@/lib/send/dispatch-campaign";
@@ -123,6 +124,13 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       );
     }
 
+    // Same Reply-To a real send gets, so the test shows where replies land.
+    const replyTo = await replyToForSend(
+      campaign.organizationId,
+      campaign.fromEmail,
+      campaign.replyTo,
+      (await getSharedSender(campaign.organizationId))?.defaultReplyTo,
+    );
     const base = appBaseUrl();
     let sent = 0;
     let refused = 0;
@@ -140,7 +148,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
           text: personalized.text,
           fromName: campaign.fromName,
           fromEmail: campaign.fromEmail,
-          replyTo: campaign.replyTo ?? undefined,
+          replyTo,
           listUnsubscribeUrl: unsubscribeOneClickUrl(base, campaign.organizationId, userId, email),
         });
         sent++;

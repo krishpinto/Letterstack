@@ -82,18 +82,24 @@ export function AutomationBuilder({ automation }: { automation: AutomationData }
       })
       .catch(() => {});
 
-    fetch("/api/domains")
-      .then((r) => r.json())
-      .then((data) => {
-        if (!data?.ok && !data?.sharedFromEmail && !data?.domains) return;
+    // Two sources, each allowed to fail alone: /api/domains fails as a whole
+    // when one SES lookup does, and the shared address needs no SES lookup.
+    const json = (url: string) =>
+      fetch(url)
+        .then((r) => r.json())
+        .catch(() => null);
+    Promise.all([json("/api/sending/shared-address"), json("/api/domains")]).then(
+      ([shared, data]) => {
         const options: SenderOption[] = [];
-        if (data.sharedFromEmail) {
+        if (shared?.ok && shared.address) {
           options.push({
-            label: `${data.sharedFromEmail} (LetterStack shared)`,
-            email: data.sharedFromEmail,
+            label: shared.ownAddress
+              ? `${shared.address} (your LetterStack address)`
+              : `${shared.address} (LetterStack shared)`,
+            email: shared.address,
           });
         }
-        for (const domain of data.domains ?? []) {
+        for (const domain of data?.ok ? (data.domains ?? []) : []) {
           options.push({
             label: domain.readyToSend
               ? `hello@${domain.domain}`
@@ -102,9 +108,9 @@ export function AutomationBuilder({ automation }: { automation: AutomationData }
             disabled: !domain.readyToSend,
           });
         }
-        setSenders(options);
-      })
-      .catch(() => {});
+        if (options.length > 0) setSenders(options);
+      },
+    );
 
     fetch("/api/audience/categories")
       .then((r) => r.json())

@@ -40,6 +40,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { GmailMailboxCard } from "@/components/dashboard/gmail-mailbox-card";
+import { SharedAddressField } from "@/components/sending/shared-address-field";
 import { useCanManageWorkspace } from "@/components/protected-shell/workspace-role";
 
 type DnsRecord = {
@@ -484,12 +485,10 @@ export default function DomainsPage() {
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <div className="rounded-xl border border-border bg-muted/30 p-4">
-                <div className="text-xs text-muted-foreground">
-                  Shared address
+                <div className="mb-1 text-xs text-muted-foreground">
+                  Your LetterStack address
                 </div>
-                <div className="mt-1 truncate text-sm font-medium">
-                  {loading ? "…" : state?.sharedFromEmail || "Not configured"}
-                </div>
+                <SharedAddressField variant="compact" />
               </div>
               {domains
                 .filter((entry) => entry.readyToSend)

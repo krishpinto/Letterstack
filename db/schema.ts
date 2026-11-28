@@ -144,8 +144,23 @@ export const organizations = pgTable("organizations", {
   // back to, so routing replies to a Gmail inbox while sending from a
   // verified domain is a normal thing to want.
   defaultReplyTo: text("default_reply_to"),
+  // The workspace's own local part on the shared sending domain, lowercase:
+  // "kripsy" sends as kripsy@letterstack.site. Null = not claimed, and the
+  // workspace sends as the shared default (MAIL_FROM). Rules and reserved
+  // names live in lib/send/shared-sender.ts.
+  sharedLocalPart: text("shared_local_part"),
+  // When the local part was last changed (null on the first claim), for the
+  // cooldown between changes.
+  sharedLocalPartChangedAt: timestamp("shared_local_part_changed_at", { withTimezone: true }),
+  // Set when a campaign sent from the shared domain crosses the complaint
+  // threshold (lib/notifications/campaign-notifications.ts). While set, the
+  // workspace may not send from the shared domain at all, because its
+  // complaints count against every workspace on it. Cleared by hand.
+  sharedSenderPausedAt: timestamp("shared_sender_paused_at", { withTimezone: true }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (table) => [
+  uniqueIndex("organizations_shared_local_part_key").on(table.sharedLocalPart),
+]);
 
 // Custom sending domains (e.g. "acme.org") registered as SES identities.
 // verifiedAt is set once SES confirms DKIM + MAIL FROM; only verified domains

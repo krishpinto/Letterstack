@@ -1,5 +1,7 @@
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
 
+import { formatFromAddress } from "./shared-sender";
+
 /**
  * Amazon SES transport — the single point that hands one email to AWS.
  *
@@ -51,7 +53,7 @@ function replyToList(value: string | string[] | undefined): string[] | undefined
 /** Sends one email through SES. Returns the SES MessageId on success. */
 export async function sendEmail(input: SendEmailInput): Promise<string> {
   const command = new SendEmailCommand({
-    FromEmailAddress: `${input.fromName} <${input.fromEmail}>`,
+    FromEmailAddress: formatFromAddress(input.fromName, input.fromEmail),
     Destination: { ToAddresses: [input.to] },
     ReplyToAddresses: replyToList(input.replyTo),
     ConfigurationSetName: process.env.SES_CONFIGURATION_SET,
@@ -120,7 +122,7 @@ export async function sendEmailWithAttachments(
   const alt = `alt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
 
   const lines: string[] = [
-    `From: ${encodeHeader(input.fromName)} <${input.fromEmail}>`,
+    `From: ${formatFromAddress(input.fromName, input.fromEmail)}`,
     `To: ${input.to}`,
     ...(replyToList(input.replyTo)
       ? [`Reply-To: ${replyToList(input.replyTo)!.join(", ")}`]
@@ -163,7 +165,7 @@ export async function sendEmailWithAttachments(
   lines.push(`--${mixed}--`, "");
 
   const command = new SendEmailCommand({
-    FromEmailAddress: `${input.fromName} <${input.fromEmail}>`,
+    FromEmailAddress: formatFromAddress(input.fromName, input.fromEmail),
     Destination: { ToAddresses: [input.to] },
     ConfigurationSetName: process.env.SES_CONFIGURATION_SET,
     Content: { Raw: { Data: Buffer.from(lines.join("\r\n"), "utf8") } },

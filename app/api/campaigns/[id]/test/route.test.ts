@@ -13,6 +13,10 @@ vi.mock("@/db/organizations", () => ({
 }));
 vi.mock("@/db/rate-limits", () => ({ tryConsumeRateLimit: vi.fn() }));
 vi.mock("@/db/suppression", () => ({ isSuppressedForOrganization: vi.fn() }));
+vi.mock("@/db/shared-sender", () => ({
+  getSharedSender: vi.fn(async () => null),
+  replyToForSend: vi.fn(async (_org: string, _from: string, replyTo: string | null) => replyTo ?? undefined),
+}));
 vi.mock("@/lib/send/ses", () => ({ sendEmail: vi.fn() }));
 vi.mock("@/lib/send/qstash", () => ({ appBaseUrl: () => "https://app.test" }));
 vi.mock("@/lib/send/dispatch-campaign", () => ({

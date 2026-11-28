@@ -944,6 +944,9 @@ function CreateCampaignDialog({
   // Sender options: the shared LetterStack address plus the org's own
   // verified domains (with a freely chosen local part).
   const [sharedFromEmail, setSharedFromEmail] = useState("");
+  // Whether sharedFromEmail is the workspace's own LetterStack address
+  // (kripsy@letterstack.site) rather than the one every workspace shares.
+  const [sharedFromIsOwn, setSharedFromIsOwn] = useState(false);
   const [domains, setDomains] = useState<
     { domain: string; readyToSend: boolean }[]
   >([]);
@@ -979,13 +982,22 @@ function CreateCampaignDialog({
         );
       })
       .catch(noteError("Your saved templates couldn't be loaded"));
+    // The shared address comes from its own endpoint, not /api/domains:
+    // that one asks SES about every connected domain and fails as a whole
+    // when one lookup does, which would hide the address that needs no SES
+    // lookup at all.
+    fetchJson<{ address?: string; ownAddress?: string | null }>("/api/sending/shared-address")
+      .then((data) => {
+        if (cancelled) return;
+        setSharedFromEmail(data.address ?? "");
+        setSharedFromIsOwn(Boolean(data.ownAddress));
+      })
+      .catch(noteError("Your LetterStack address couldn't be loaded"));
     fetchJson<{
-      sharedFromEmail?: string;
       domains?: { domain: string; readyToSend: boolean }[];
     }>("/api/domains")
       .then((data) => {
         if (cancelled) return;
-        setSharedFromEmail(data.sharedFromEmail ?? "");
         const list = data.domains ?? [];
         setDomains(list);
         const firstVerified = list.find((d) => d.readyToSend);
@@ -1057,7 +1069,8 @@ function CreateCampaignDialog({
                   onEscapeKeyDown={keepDialogOpenOnEscape}
                 >
                   <SelectItem value="shared">
-                    {sharedFromEmail || "Shared LetterStack address"} (shared)
+                    {sharedFromEmail || "Shared LetterStack address"}
+                    {sharedFromIsOwn ? " (your LetterStack address)" : " (shared)"}
                   </SelectItem>
                   {domains.map((entry) => (
                     <SelectItem
@@ -1090,9 +1103,22 @@ function CreateCampaignDialog({
                 </div>
               )}
               <FieldDescription>
-                {domains.length > 0
-                  ? "Pick any address name on your domain, like updates, applications or hello."
-                  : "Connect your own domain on the Domains page to send from a branded address."}
+                {senderSource !== "shared" ? (
+                  "Pick any address name on your domain, like updates, applications or hello."
+                ) : sharedFromIsOwn ? (
+                  "Replies go to your workspace's Reply-To address, or the owner's email."
+                ) : (
+                  <>
+                    Every workspace without a domain shares this address.{" "}
+                    <a
+                      href="/dashboard/settings?section=sending"
+                      className="underline underline-offset-2"
+                    >
+                      Choose your own
+                    </a>{" "}
+                    or connect a domain.
+                  </>
+                )}
               </FieldDescription>
             </Field>
           </div>
