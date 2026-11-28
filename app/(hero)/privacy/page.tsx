@@ -10,13 +10,17 @@ export const metadata: Metadata = {
 
 const UPDATED = "11 November 2026";
 
+// Where legal questions go. Set NEXT_PUBLIC_CONTACT_EMAIL per deployment.
+const CONTACT_EMAIL =
+  process.env.NEXT_PUBLIC_CONTACT_EMAIL || "hello@letterstack.site";
+
 const SECTIONS: LegalSection[] = [
   {
     id: "who-we-are",
     heading: "Who we are",
     blocks: [
       "LetterStack is an email campaign platform operated by [YOUR FULL NAME], a sole proprietor based in [CITY], [STATE], India, trading as LetterStack. In this policy, LetterStack, we, us and our mean that business. The service is available at letterstack.site.",
-      "You can reach us about anything in this policy at privacy@letterstack.site. Under the Digital Personal Data Protection Act, 2023, that address also reaches the person responsible for answering data protection grievances.",
+      `You can reach us about anything in this policy at ${CONTACT_EMAIL}. Under the Digital Personal Data Protection Act, 2023, that address also reaches the person responsible for answering data protection grievances.`,
     ],
   },
   {
@@ -29,7 +33,7 @@ const SECTIONS: LegalSection[] = [
       { subheading: "As a processor, for the contact lists you upload" },
       "When you import a mailing list, that list belongs to you. The people on it are your subscribers, not ours. We process their data only to carry out the sending, suppression and reporting you ask for, on your instructions, and we do not use it for our own purposes, sell it, or send it anything of our own.",
       {
-        note: "If you received an email sent through LetterStack and want your data corrected or deleted, the organisation that sent it is the right place to ask, because they control the list. You can also write to privacy@letterstack.site and we will route it to them and honour any unsubscribe or suppression request ourselves.",
+        note: `If you received an email sent through LetterStack and want your data corrected or deleted, the organisation that sent it is the right place to ask, because they control the list. You can also write to ${CONTACT_EMAIL} and we will route it to them and honour any unsubscribe or suppression request ourselves.`,
       },
     ],
   },
@@ -196,7 +200,7 @@ const SECTIONS: LegalSection[] = [
           "Recognise a person you nominate to exercise these rights on your behalf in the event of your death or incapacity, as the DPDP Act provides.",
         ],
       },
-      "Write to privacy@letterstack.site and we will respond within 30 days. If our answer does not satisfy you, you may complain to the Data Protection Board of India, or to your local supervisory authority if you are in the UK or EU.",
+      `Write to ${CONTACT_EMAIL} and we will respond within 30 days. If our answer does not satisfy you, you may complain to the Data Protection Board of India, or to your local supervisory authority if you are in the UK or EU.`,
       "If your data reached us because a LetterStack customer uploaded it, we will pass your request to that customer, who controls the list. We will act on unsubscribe and suppression requests ourselves and immediately, without waiting for them.",
     ],
   },
@@ -204,7 +208,7 @@ const SECTIONS: LegalSection[] = [
     id: "children",
     heading: "Children",
     blocks: [
-      "LetterStack is a business tool and is not directed at children. We do not knowingly create accounts for anyone under 18, and we do not knowingly process children's personal data as a controller. If you believe a child has given us personal data, write to privacy@letterstack.site and we will delete it.",
+      `LetterStack is a business tool and is not directed at children. We do not knowingly create accounts for anyone under 18, and we do not knowingly process children's personal data as a controller. If you believe a child has given us personal data, write to ${CONTACT_EMAIL} and we will delete it.`,
       "If your mailing list includes people under 18, you are responsible for holding whatever verifiable parental consent the law requires before you send to them.",
     ],
   },

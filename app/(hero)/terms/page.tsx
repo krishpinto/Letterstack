@@ -10,6 +10,10 @@ export const metadata: Metadata = {
 
 const UPDATED = "28 August 2026";
 
+// Where legal questions go. Set NEXT_PUBLIC_CONTACT_EMAIL per deployment.
+const CONTACT_EMAIL =
+  process.env.NEXT_PUBLIC_CONTACT_EMAIL || "hello@letterstack.site";
+
 const SECTIONS: LegalSection[] = [
   {
     id: "agreement",
@@ -211,7 +215,7 @@ const SECTIONS: LegalSection[] = [
           "Force majeure: neither party is liable for failures caused by events beyond reasonable control, including provider outages, network failures and acts of government.",
         ],
       },
-      "Questions about these Terms go to legal@letterstack.site.",
+      `Questions about these Terms go to ${CONTACT_EMAIL}.`,
     ],
   },
 ];
