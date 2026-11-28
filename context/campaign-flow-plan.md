@@ -73,7 +73,7 @@ implementation. Keep this short and revise as campaign UX decisions land.
 
 - Draft campaigns keep the send checklist and now use a larger preview column/iframe.
 - Sending/sent campaigns keep the exact monitor stats: Recipients, Delivered, Opened (est unique), Clicked (est unique), Failed, and Bounced.
-- Sending/sent campaigns now also show the same campaign setup steps via `app/dashboard/campaigns/[id]/campaign-steps.tsx`.
+- Sending/sent campaigns show a read-only "Campaign details" list in the same row style as the draft checklist (`app/dashboard/campaigns/[id]/checklist-row.tsx`).
 - The monitor preview is restored and larger, using the campaign `htmlSnapshot` passed from the detail route.
 
 ## Open decisions for the next pass
