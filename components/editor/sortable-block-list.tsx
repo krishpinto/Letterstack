@@ -3,12 +3,12 @@
 import * as React from "react";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext } from "@dnd-kit/sortable";
-import type { EmailBlock, EmailDocument } from "@/lib/email/document";
+import type { EmailBlock, EmailDocument, EmailSection } from "@/lib/email/document";
 import { CanvasBlock, InsertIndicator } from "./canvas-block";
 import {
   BlockCanvasProvider,
-  CANVAS_ROOT_CONTAINER,
   isInsertHere,
+  sectionContainerId,
   useRootCanvas,
   type CanvasContextValue,
 } from "./canvas-context";
@@ -28,21 +28,43 @@ type BlockActions = Pick<
   | "onAddToColumn"
 >;
 
-export function SortableBlockList() {
+/**
+ * One section's blocks: a sortable list and a drop target of its own, so a
+ * block can be dragged within the section or into another one.
+ */
+export function SectionBlockList({
+  section,
+  sectionCount,
+}: {
+  section: EmailSection;
+  sectionCount: number;
+}) {
   const ctx = useRootCanvas();
-  const { setNodeRef } = useDroppable({ id: CANVAS_ROOT_CONTAINER });
-  // The canvas edits one section until it shows sections (see editor-shell).
-  const blocks = ctx.document.sections[0]?.blocks ?? [];
+  const containerId = sectionContainerId(section.id);
+  const { setNodeRef } = useDroppable({ id: containerId, data: { kind: "section", sectionId: section.id } });
+  const blocks = section.blocks;
 
   // What a block needs from the document is its settings (colors, fonts,
   // padding), not the other blocks. This copy changes only when something
   // other than the blocks changes, so editing one block does not hand every
   // other block a new document. `sections` is deliberately empty: a block reads
-  // its own content from its `block` prop, never from here.
+  // its own content from its `block` prop, never from here. A section's own
+  // text colour is the default for its blocks, as in the compiled email.
   const { id, name, subject, fromName, fromEmail, settings } = ctx.document;
+  const textColor = section.textColor;
   const documentShell = React.useMemo<EmailDocument>(
-    () => ({ version: 2, id, name, subject, fromName, fromEmail, settings, updatedAt: "", sections: [] }),
-    [id, name, subject, fromName, fromEmail, settings],
+    () => ({
+      version: 2,
+      id,
+      name,
+      subject,
+      fromName,
+      fromEmail,
+      settings: textColor ? { ...settings, textColor } : settings,
+      updatedAt: "",
+      sections: [],
+    }),
+    [id, name, subject, fromName, fromEmail, settings, textColor],
   );
 
   const {
@@ -67,6 +89,10 @@ export function SortableBlockList() {
     [onSelect, onUpdateBlock, onDuplicate, onRemove, onReorderTop, onReorderColumn, onAddToColumn],
   );
 
+  // The last block of the last section can't go; the last block of any
+  // other section asks to delete the section instead.
+  const removable = blocks.length > 1 || sectionCount > 1;
+
   return (
     <div ref={setNodeRef}>
       <SortableContext items={blocks.map((b) => b.id)} strategy={noShift}>
@@ -75,13 +101,15 @@ export function SortableBlockList() {
             key={block.id}
             block={block}
             total={blocks.length}
+            removable={removable}
+            containerId={containerId}
             isSelected={ctx.selectedBlockId === block.id}
-            insertBefore={isInsertHere(ctx.insertTarget, CANVAS_ROOT_CONTAINER, index)}
+            insertBefore={isInsertHere(ctx.insertTarget, containerId, index)}
             documentShell={documentShell}
             actions={actions}
           />
         ))}
-        {isInsertHere(ctx.insertTarget, CANVAS_ROOT_CONTAINER, blocks.length) && <InsertIndicator />}
+        {isInsertHere(ctx.insertTarget, containerId, blocks.length) && <InsertIndicator />}
       </SortableContext>
     </div>
   );
@@ -99,6 +127,8 @@ export function SortableBlockList() {
 const BlockItem = React.memo(function BlockItem({
   block,
   total,
+  removable,
+  containerId,
   isSelected,
   insertBefore,
   documentShell,
@@ -106,6 +136,8 @@ const BlockItem = React.memo(function BlockItem({
 }: {
   block: EmailBlock;
   total: number;
+  removable: boolean;
+  containerId: string;
   isSelected: boolean;
   insertBefore: boolean;
   documentShell: EmailDocument;
@@ -126,7 +158,7 @@ const BlockItem = React.memo(function BlockItem({
     <div>
       {insertBefore && <InsertIndicator />}
       <BlockCanvasProvider value={value}>
-        <CanvasBlock block={block} total={total} containerId={CANVAS_ROOT_CONTAINER} />
+        <CanvasBlock block={block} total={total} removable={removable} containerId={containerId} />
       </BlockCanvasProvider>
     </div>
   );

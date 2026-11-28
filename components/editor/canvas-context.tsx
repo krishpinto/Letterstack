@@ -3,7 +3,19 @@
 import * as React from "react";
 import type { EmailBlock, EmailDocument } from "@/lib/email/document";
 
-export const CANVAS_ROOT_CONTAINER = "canvas-root";
+const SECTION_CONTAINER_PREFIX = "section:";
+
+/** The drop container for a section's top-level blocks. */
+export function sectionContainerId(sectionId: string): string {
+  return `${SECTION_CONTAINER_PREFIX}${sectionId}`;
+}
+
+/** The section a container id belongs to, or null for a column cell. */
+export function sectionIdOfContainer(containerId: string): string | null {
+  return containerId.startsWith(SECTION_CONTAINER_PREFIX)
+    ? containerId.slice(SECTION_CONTAINER_PREFIX.length)
+    : null;
+}
 
 export type InsertTarget = { containerId: string; index: number };
 

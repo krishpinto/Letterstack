@@ -33,7 +33,7 @@ import { alertDialog, confirmDialog } from "@/components/app-dialogs"
 import { BlockInspector } from "@/components/editor/block-inspector"
 import { CanvasBlockPreview } from "@/components/editor/canvas-block-preview"
 import {
-  CANVAS_ROOT_CONTAINER,
+  sectionIdOfContainer,
   CanvasProvider,
   type CanvasContextValue,
   type InsertTarget,
@@ -48,7 +48,7 @@ import {
   CONTENT_BLOCKS,
 } from "@/components/editor/editor-types"
 import { FormattingToolbar } from "@/components/editor/formatting-toolbar"
-import { SortableBlockList } from "@/components/editor/sortable-block-list"
+import { SectionList, type SectionActions } from "@/components/editor/section-canvas"
 import { StylesPanel } from "@/components/editor/styles-panel"
 import { useWebFonts } from "@/components/editor/font-select"
 import { EmailSizeNotice, useCompiledSize } from "@/components/editor/email-size-notice"
@@ -112,15 +112,22 @@ import {
 import {
   allBlocks,
   createBlock,
+  createSection,
   duplicateBlock,
+  duplicateSection,
   findBlock,
   initialEmailDocument,
   insertBlockAtIndex,
+  insertSection,
   isEmailDocument,
   locateBlockInDocument,
+  moveBlockToSection,
+  moveSection,
   normalizeDocument,
   reorderBlocks,
   removeBlock,
+  removeSection,
+  sectionOfBlock,
   touchDocument,
   updateBlock,
   type EmailBlock,
@@ -132,20 +139,11 @@ import {
   createSaveQueue,
   type SaveQueueState,
 } from "@/lib/editor/save-queue"
-import { getEmailContainerShadow } from "@/lib/email/shadow"
 import { cn } from "@/lib/utils"
 
 type EditorView = "editor" | "html" | "preview"
 
 type PreviewViewport = "desktop" | "mobile"
-
-/**
- * The section the canvas edits. Until the canvas shows sections, every
- * document has exactly one (its legacy section), and this is it.
- */
-function rootSection(document: EmailDocument) {
-  return document.sections[0]
-}
 
 // One identity for the canvas's unused column callbacks, so they never make
 // memoized blocks re-render.
@@ -244,7 +242,10 @@ export function EditorShell({
   )
   const [document, setDocument] = React.useState<EmailDocument>(startDocument)
   const [selectedBlockId, setSelectedBlockId] = React.useState<string>("")
-  const [rightPanel, setRightPanel] = React.useState<"block" | "theme" | "settings" | null>(null)
+  const [selectedSectionId, setSelectedSectionId] = React.useState<string>("")
+  const [rightPanel, setRightPanel] = React.useState<
+    "block" | "section" | "theme" | "settings" | null
+  >(null)
   const [activeDrag, setActiveDrag] = React.useState<ActiveDrag | null>(null)
   const [insertTarget, setInsertTarget] = React.useState<InsertTarget | null>(null)
   const [dockFlash, setDockFlash] = React.useState<DockFlash>(null)
@@ -596,22 +597,41 @@ export function EditorShell({
     }
   }, [saveQueue, router])
 
+  // Canvas callbacks are stable for the editor's lifetime (they read the
+  // selection through a ref), so memoized blocks on the canvas do not
+  // re-render just because the document changed somewhere else.
+  const selectedBlockIdRef = React.useRef(selectedBlockId)
+  const selectedSectionIdRef = React.useRef(selectedSectionId)
+  React.useEffect(() => {
+    selectedBlockIdRef.current = selectedBlockId
+    selectedSectionIdRef.current = selectedSectionId
+  }, [selectedBlockId, selectedSectionId])
+
+  /** The section new blocks go into: the selected one, the selected block's, or the last. */
+  const targetSection = React.useCallback((current: EmailDocument) => {
+    const byId = current.sections.find((s) => s.id === selectedSectionIdRef.current)
+    const ofBlock = sectionOfBlock(current, selectedBlockIdRef.current)
+    return byId ?? ofBlock ?? current.sections[current.sections.length - 1]
+  }, [])
+
   const addBlock = React.useCallback(
     (type: EmailBlock["type"]) => {
       const block = createBlock(type)
       updateDocument((current) => {
-        const root = rootSection(current)
-        return insertBlockAtIndex(current, root.id, root.blocks.length, block)
+        const section = targetSection(current)
+        return insertBlockAtIndex(current, section.id, section.blocks.length, block)
       })
       setSelectedBlockId(block.id)
+      setSelectedSectionId("")
       setRightPanel("block")
     },
-    [updateDocument]
+    [targetSection, updateDocument]
   )
 
   const columnBlocks = React.useCallback(
     (containerId: string): EmailBlock[] => {
-      if (containerId === CANVAS_ROOT_CONTAINER) return rootSection(document).blocks
+      const sectionId = sectionIdOfContainer(containerId)
+      if (sectionId) return document.sections.find((s) => s.id === sectionId)?.blocks ?? []
       for (const block of allBlocks(document)) {
         if (block.type === "columns") {
           const column = block.columns.find((item) => item.id === containerId)
@@ -623,19 +643,23 @@ export function EditorShell({
     [document]
   )
 
+  // A block under the pointer beats the section around it; of several
+  // sections (the pointer can only be in one), the one hit.
   const collisionDetection = React.useCallback<CollisionDetection>((args) => {
     const pointerHits = pointerWithin(args)
     const hits = pointerHits.length ? pointerHits : rectIntersection(args)
-    const specific = hits.find((hit) => hit.id !== CANVAS_ROOT_CONTAINER)
-    return specific ? [specific] : hits
+    const specific = hits.find((hit) => sectionIdOfContainer(String(hit.id)) === null)
+    return specific ? [specific] : hits.slice(0, 1)
   }, [])
 
   const resolveTarget = React.useCallback(
     (active: Active, over: Over): InsertTarget | null => {
       const overData = (over.data.current ?? {}) as DragData
+      const sectionId = sectionIdOfContainer(String(over.id))
 
-      if (over.id === CANVAS_ROOT_CONTAINER) {
-        return { containerId: CANVAS_ROOT_CONTAINER, index: rootSection(document).blocks.length }
+      if (sectionId) {
+        const section = document.sections.find((s) => s.id === sectionId)
+        return section ? { containerId: String(over.id), index: section.blocks.length } : null
       }
       if (overData.kind === "block" && overData.containerId) {
         const list = columnBlocks(overData.containerId)
@@ -656,33 +680,14 @@ export function EditorShell({
   )
 
   const moveBlockTo = React.useCallback(
-    (blockId: string, sourceContainer: string, target: InsertTarget) => {
-      const moving = findBlock(allBlocks(document), blockId)
-      if (!moving) return
-      if (moving.type === "columns" && target.containerId !== CANVAS_ROOT_CONTAINER) {
-        return
-      }
-
-      const sourceList = columnBlocks(sourceContainer)
-      const sourceIndex = sourceList.findIndex((block) => block.id === blockId)
-      let insertIndex = target.index
-      if (
-        sourceContainer === target.containerId &&
-        sourceIndex >= 0 &&
-        sourceIndex < insertIndex
-      ) {
-        insertIndex -= 1
-      }
-      if (sourceContainer === target.containerId && sourceIndex === insertIndex) {
-        return
-      }
-
-      updateDocument((current) => {
-        const detached = removeBlock(current, blockId)
-        return insertBlockAtIndex(detached, rootSection(detached).id, insertIndex, moving)
-      })
+    (blockId: string, target: InsertTarget) => {
+      const sectionId = sectionIdOfContainer(target.containerId)
+      // Blocks move between sections; column cells hold preset content.
+      if (!sectionId) return
+      // One undo step: the whole move is a single document change.
+      updateDocument((current) => moveBlockToSection(current, blockId, sectionId, target.index))
     },
-    [columnBlocks, document, updateDocument]
+    [updateDocument]
   )
 
   const handleDragStart = React.useCallback(
@@ -717,22 +722,16 @@ export function EditorShell({
       const { active, over } = event
       const data = (active.data.current ?? {}) as DragData
       const target = over ? resolveTarget(active, over) : null
+      const sectionId = target ? sectionIdOfContainer(target.containerId) : null
 
-      if (data.kind === "palette" && data.blockType && target) {
-        if (!(data.blockType === "columns" && target.containerId !== CANVAS_ROOT_CONTAINER)) {
-          const block = createBlock(data.blockType)
-          updateDocument((current) =>
-            insertBlockAtIndex(current, rootSection(current).id, target.index, block)
-          )
-          setSelectedBlockId(block.id)
-          setRightPanel("block")
-        }
+      if (data.kind === "palette" && data.blockType && target && sectionId) {
+        const block = createBlock(data.blockType)
+        updateDocument((current) => insertBlockAtIndex(current, sectionId, target.index, block))
+        setSelectedBlockId(block.id)
+        setSelectedSectionId("")
+        setRightPanel("block")
       } else if (data.kind === "block" && target) {
-        moveBlockTo(
-          String(active.id),
-          data.containerId ?? CANVAS_ROOT_CONTAINER,
-          target
-        )
+        moveBlockTo(String(active.id), target)
       }
 
       setActiveDrag(null)
@@ -746,16 +745,9 @@ export function EditorShell({
     setInsertTarget(null)
   }, [])
 
-  // Canvas callbacks are stable for the editor's lifetime (they read the
-  // selection through a ref), so memoized blocks on the canvas do not
-  // re-render just because the document changed somewhere else.
-  const selectedBlockIdRef = React.useRef(selectedBlockId)
-  React.useEffect(() => {
-    selectedBlockIdRef.current = selectedBlockId
-  }, [selectedBlockId])
-
   const handleSelectBlock = React.useCallback((id: string) => {
     setSelectedBlockId(id)
+    setSelectedSectionId("")
     setRightPanel("block")
   }, [])
   const handleUpdateBlock = React.useCallback(
@@ -767,20 +759,96 @@ export function EditorShell({
     (id: string) => updateDocument((current) => duplicateBlock(current, id)),
     [updateDocument]
   )
-  const handleRemoveBlock = React.useCallback(
+  const handleRemoveSection = React.useCallback(
     (id: string) => {
-      updateDocument((current) => removeBlock(current, id))
-      if (selectedBlockIdRef.current === id) {
-        setSelectedBlockId("")
+      updateDocument((current) => removeSection(current, id))
+      if (selectedSectionIdRef.current === id) {
+        setSelectedSectionId("")
         setRightPanel(null)
       }
     },
     [updateDocument]
   )
+  const handleRemoveBlock = React.useCallback(
+    async (id: string) => {
+      const current = documentRef.current
+      const owner = sectionOfBlock(current, id)
+      // A section is never empty: deleting its last block offers to delete
+      // the section instead.
+      if (owner && owner.blocks.length === 1) {
+        if (current.sections.length <= 1) return
+        const ok = await confirmDialog({
+          title: "Delete this section?",
+          description: `"${owner.name}" has no other blocks, so deleting this block deletes the section. You can undo it.`,
+          confirmLabel: "Delete section",
+          cancelLabel: "Keep",
+          destructive: true,
+        })
+        if (!ok) return
+        handleRemoveSection(owner.id)
+      } else {
+        updateDocument((doc) => removeBlock(doc, id))
+      }
+      if (selectedBlockIdRef.current === id) {
+        setSelectedBlockId("")
+        setRightPanel(null)
+      }
+    },
+    [handleRemoveSection, updateDocument]
+  )
   const handleReorderTop = React.useCallback(
     (from: number, to: number) =>
-      updateDocument((current) => reorderBlocks(current, rootSection(current).id, from, to)),
+      updateDocument((current) => reorderBlocks(current, targetSection(current).id, from, to)),
+    [targetSection, updateDocument]
+  )
+
+  const handleSelectSection = React.useCallback((id: string) => {
+    setSelectedSectionId(id)
+    setSelectedBlockId("")
+    setRightPanel("section")
+  }, [])
+  const handleAddSection = React.useCallback(
+    (index: number) => {
+      let added = ""
+      updateDocument((current) => {
+        const section = createSection(current)
+        added = section.id
+        return insertSection(current, index, section)
+      })
+      if (added) handleSelectSection(added)
+    },
+    [handleSelectSection, updateDocument]
+  )
+  const handleMoveSection = React.useCallback(
+    (id: string, direction: -1 | 1) =>
+      updateDocument((current) => {
+        const from = current.sections.findIndex((s) => s.id === id)
+        return from < 0 ? current : moveSection(current, from, from + direction)
+      }),
     [updateDocument]
+  )
+  const handleDuplicateSection = React.useCallback(
+    (id: string) => updateDocument((current) => duplicateSection(current, id)),
+    [updateDocument]
+  )
+
+  const sectionActions = React.useMemo<SectionActions>(
+    () => ({
+      selectedSectionId,
+      onSelectSection: handleSelectSection,
+      onAddSection: handleAddSection,
+      onMoveSection: handleMoveSection,
+      onDuplicateSection: handleDuplicateSection,
+      onRemoveSection: handleRemoveSection,
+    }),
+    [
+      selectedSectionId,
+      handleSelectSection,
+      handleAddSection,
+      handleMoveSection,
+      handleDuplicateSection,
+      handleRemoveSection,
+    ]
   )
 
   const canvasValue = React.useMemo<CanvasContextValue>(
@@ -896,9 +964,11 @@ export function EditorShell({
               <CanvasProvider value={canvasValue}>
                 <EmailCanvas
                   document={document}
+                  sectionActions={sectionActions}
                   inspectorOpen={inspectorOpen}
                   onCloseInspector={() => {
                     setSelectedBlockId("")
+                    setSelectedSectionId("")
                     setRightPanel(null)
                   }}
                 />
@@ -1552,7 +1622,7 @@ function BlockLibrary({
       <div>
         <p className="text-sm font-bold text-foreground">Content blocks</p>
         <p className="text-[11px] text-muted-foreground/75 mt-0.5">
-          Click to add a section to the email.
+          Click to add a block to the email.
         </p>
       </div>
 
@@ -1714,10 +1784,12 @@ function CampaignSettings({
 
 function EmailCanvas({
   document,
+  sectionActions,
   inspectorOpen,
   onCloseInspector,
 }: {
   document: EmailDocument
+  sectionActions: SectionActions
   inspectorOpen: boolean
   onCloseInspector: () => void
 }) {
@@ -1755,17 +1827,7 @@ function EmailCanvas({
               all.findIndex((other) => other.color.toLowerCase() === swatch.color.toLowerCase()) === index,
           )}
         />
-        <div
-          className="relative w-full overflow-visible bg-card"
-          style={{
-            maxWidth: document.settings.maxWidth,
-            borderRadius: document.settings.radius,
-            backgroundColor: document.settings.contentColor,
-            boxShadow: getEmailContainerShadow(document.settings),
-          }}
-        >
-          <SortableBlockList />
-        </div>
+        <SectionList document={document} actions={sectionActions} />
         <div className="pointer-events-none sticky bottom-4 z-30 mt-6 flex w-full justify-center">
           <EmailSizeNotice bytes={compiledBytes} />
         </div>
