@@ -29,7 +29,7 @@ import {
   resolveButtonDesign,
   type ButtonDesign,
 } from "./buttons";
-import { mix } from "./kit/palette";
+import { contrast, mix } from "./kit/palette";
 import { googleFontsHref } from "./fonts";
 import { htmlToText, linkText } from "./plain-text";
 import { normalizeImageUrl, normalizeLinkUrl, sanitizeEmailDocument } from "./sanitize";
@@ -63,6 +63,13 @@ type RenderDoc = EmailDocumentV1 & {
   roleClasses?: boolean;
   /** Raw HTML blocks set aside while whitespace is collapsed (section layout). */
   rawHtml?: string[];
+  /**
+   * Section layout only: the colour links in rich text take. The classic
+   * frame leaves links to the mail client, as it always has.
+   */
+  richLinkColor?: string;
+  /** Section layout only: a row of two buttons stacks, full width, on phones. */
+  stackButtons?: boolean;
 };
 
 export function compileEmailDocument(input: StoredEmailDocument): CompiledEmail {
@@ -182,6 +189,12 @@ function renderSectionLayout(document: EmailDocument, fontsHref: string | null):
   const unsubscribeInCard = last.layout === "inset" && last.mobile.visibility === "all";
   const unsubscribe = renderUnsubscribe(flat);
 
+  if (document.sections.some((section) => section.blocks.some(isButtonPair))) {
+    addRule(rules, ".ls-btable { width:100% !important; }");
+    addRule(rules, ".ls-bcell a { display:block !important; }");
+    addRule(rules, ".ls-bgap { display:block !important; width:auto !important; height:8px !important; }");
+  }
+
   const rows = document.sections.map((section) => {
     const classes = sectionClasses(section, document, rules);
     const inner = renderSectionBlocks(section, flat, { roleClasses, rawHtml });
@@ -238,10 +251,26 @@ function renderSectionBlocks(
     frameWidth: sectionFrameWidth(section, flat.settings.maxWidth),
     roleClasses: opts.roleClasses,
     rawHtml: opts.rawHtml,
+    richLinkColor: readableLinkColor(section, flat.settings),
+    stackButtons: true,
   };
   const blocks = section.blocks.map((block) => renderBlock(block, ctx)).join("");
   return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;">${blocks}
 </table>`;
+}
+
+/**
+ * The theme's link colour, unless it would be hard to see on the section's
+ * background (a brand link on a dark band): then the section's text colour.
+ */
+function readableLinkColor(section: EmailSection, s: EmailDocumentV1["settings"]): string {
+  const background =
+    section.backgroundColor ?? (section.layout === "inset" ? s.contentColor : s.backgroundColor);
+  const hex = /^#[0-9a-f]{6}$/i;
+  if (hex.test(s.linkColor) && hex.test(background) && contrast(s.linkColor, background) < 3) {
+    return section.textColor ?? s.textColor;
+  }
+  return s.linkColor;
 }
 
 /** Width inside a section's own side padding. Outlook image widths use it. */
@@ -296,6 +325,11 @@ function sectionClasses(
     }
   }
   return classes;
+}
+
+/** Two buttons side by side: the pair that stacks on phones. */
+function isButtonPair(block: EmailBlock): boolean {
+  return block.type === "button" && !block.fullWidth && Boolean(block.secondaryLabel);
 }
 
 function addRule(rules: string[], rule: string) {
@@ -954,7 +988,7 @@ function renderTextBlock(block: TextBlock, document: RenderDoc) {
 
   const headingHtml = stripOuterP(block.heading);
   const bodyType = textType(document, "body", "font-size:16px;line-height:1.65;");
-  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily);
+  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily, document.richLinkColor);
   const headingType = textType(
     document,
     "h1",
@@ -1020,7 +1054,7 @@ function renderParagraphBlock(block: ParagraphBlock, document: RenderDoc) {
   const ff = document.settings.fontFamily;
   const p = document.settings.padding;
   const bodyType = textType(document, "body", "font-size:16px;line-height:1.65;");
-  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily);
+  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily, document.richLinkColor);
   return `
             <tr>
               <td align="${block.align}" style="padding:8px ${p}px 16px ${p}px;">
@@ -1188,7 +1222,7 @@ function renderColumnsBlock(block: ColumnsBlock, document: RenderDoc): string {
       const eyebrow = column.eyebrow
         ? `<p style="margin:0 0 6px 0;color:${document.settings.accentColor};font-family:${ff};font-size:11px;font-weight:700;letter-spacing:0;text-transform:uppercase;">${escapeHtml(column.eyebrow)}</p>`
         : "";
-      const bodyHtml = styleBodyHtml(column.body, textColor, ff, columnBodyType, document.settings.typeScale, document.settings.headingFontFamily);
+      const bodyHtml = styleBodyHtml(column.body, textColor, ff, columnBodyType, document.settings.typeScale, document.settings.headingFontFamily, document.richLinkColor);
       const cta =
         column.showCta && (column.linkLabel || column.linkUrl)
           ? `<a${hrefAttr(column.linkUrl)} style="color:${document.settings.linkColor};font-family:${ff};font-size:13px;font-weight:700;text-decoration:none;">${escapeHtml(column.linkLabel || "Learn more")} →</a>`
@@ -1249,7 +1283,7 @@ function renderArticleCardBlock(
   const ff = document.settings.fontFamily;
   const headlineType = textType(document, "h3", "font-size:18px;line-height:1.3;font-weight:800;");
   const bodyType = textType(document, "small", "font-size:14px;line-height:1.6;");
-  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily);
+  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily, document.richLinkColor);
   const showCta = block.showCta ?? Boolean(block.linkUrl);
   const ctaStyle = block.ctaStyle ?? "link";
   const cta =
@@ -1438,6 +1472,7 @@ function styleBodyHtml(
   type: string,
   scale?: TypeScale,
   headingFontFamily?: string,
+  linkColor?: string,
 ): string {
   const base = `color:${color};font-family:${fontFamily};${type}`;
   // Only written when the theme has its own heading font, so documents
@@ -1490,6 +1525,9 @@ function styleBodyHtml(
     .replace(
       /<li(\s[^>]*)?>(?!<\/li>)/g,
       (_, a = "") => mergeStyle("li", `margin:0 0 4px 0;${base}`, a)
+    )
+    .replace(/<a(\s[^>]*)?>/g, (match, a = "") =>
+      linkColor ? mergeStyle("a", `color:${linkColor};`, a) : match
     );
 }
 
@@ -1626,16 +1664,20 @@ function renderButtonBlock(block: ButtonBlock, document: RenderDoc) {
 
   // Stretched buttons fill the content width, one per row, 8px apart; the
   // others sit side by side, 8px apart — the same spacing as the canvas.
+  // In the section layout a pair of buttons stacks on phones, each one full
+  // width, instead of squeezing two labels onto one line.
+  const stack = document.stackButtons && !full && cells.length > 1;
+  const rowCells = stack ? cells.map((cell) => cell.replace(/^<td /, '<td class="ls-col ls-bcell" ')) : cells;
   const rows = full
     ? cells
         .map((cell) => `<tr>${cell}</tr>`)
         .join(`<tr><td height="8" style="height:8px;font-size:1px;line-height:1px;">&nbsp;</td></tr>`)
-    : `<tr>${cells.join(`<td width="8" style="width:8px;font-size:1px;line-height:1px;">&nbsp;</td>`)}</tr>`;
+    : `<tr>${rowCells.join(`<td${stack ? ' class="ls-bgap"' : ""} width="8" style="width:8px;font-size:1px;line-height:1px;">&nbsp;</td>`)}</tr>`;
 
   return `
             <tr>
               <td align="${full ? "center" : block.align}" style="padding:4px ${p}px 20px ${p}px;">
-                <table role="presentation" cellspacing="0" cellpadding="0" border="0"${full ? ' width="100%"' : ` align="${block.align}"`} style="border-collapse:separate;${full ? "width:100%;" : ""}">
+                <table${stack ? ' class="ls-btable"' : ""} role="presentation" cellspacing="0" cellpadding="0" border="0"${full ? ' width="100%"' : ` align="${block.align}"`} style="border-collapse:separate;${full ? "width:100%;" : ""}">
                   ${rows}
                 </table>
               </td>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// The blocks the community templates need: progress, agenda and
-// monochrome social icons.
+// The blocks the community templates need: progress, agenda, monochrome
+// social icons, and the section layout's link colour and stacked buttons.
 import { describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => {
@@ -11,6 +11,8 @@ import { compileEmailDocument, compilePlainText } from "./compiler";
 import {
   createBlock,
   createDocument,
+  createSection,
+  insertSection,
   type EmailBlock,
   type EmailDocument,
 } from "./document";
@@ -24,6 +26,12 @@ function block<T extends EmailBlock["type"]>(type: T, patch: Partial<Extract<Ema
 /** A classic (legacy, single-card) email with these blocks. */
 function classic(blocks: EmailBlock[]): EmailDocument {
   return createDocument({ blocks });
+}
+
+/** The same blocks in a sectioned email. */
+function sectioned(blocks: EmailBlock[]): EmailDocument {
+  const doc = createDocument({ blocks: [block("paragraph")] });
+  return insertSection(doc, 1, createSection(doc, blocks));
 }
 
 function parse(html: string) {
@@ -130,5 +138,39 @@ describe("social icon styles", () => {
 
   it("drops an unknown style", () => {
     expect(sanitizeBlock({ ...createBlock("social"), iconStyle: "neon" })).toMatchObject({ iconStyle: undefined });
+  });
+});
+
+describe("section layout", () => {
+  const linkBody = '<p>See <a href="https://example.org">the plan</a>.</p>';
+
+  it("colours rich-text links with the theme link colour", () => {
+    const doc = sectioned([block("paragraph", { body: linkBody })]);
+    doc.settings.linkColor = "#2f6b4f";
+    expect(compileEmailDocument(doc).html).toContain('<a style="color:#2f6b4f;" href="https://example.org">');
+  });
+
+  it("uses the section's text colour for links on a band the link colour would vanish on", () => {
+    const doc = sectioned([block("paragraph", { body: linkBody })]);
+    doc.settings.linkColor = "#2f6b4f";
+    doc.sections[1] = { ...doc.sections[1], backgroundColor: "#1b1a19", textColor: "#ffffff" };
+    expect(compileEmailDocument(doc).html).toContain('<a style="color:#ffffff;" href="https://example.org">');
+  });
+
+  it("leaves the classic frame's links to the mail client, as before", () => {
+    const { html } = compileEmailDocument(classic([block("paragraph", { body: linkBody })]));
+    expect(html).toContain('<a href="https://example.org">');
+  });
+
+  it("stacks a pair of buttons on phones, full width", () => {
+    const pair = block("button", { label: "Donate", href: "https://a.test", secondaryLabel: "Give monthly", secondaryHref: "https://b.test" });
+    const { html } = compileEmailDocument(sectioned([pair]));
+    expect(html.match(/class="ls-col ls-bcell"/g)).toHaveLength(2);
+    expect(html).toContain('class="ls-bgap"');
+    expect(html).toContain(".ls-btable { width:100% !important; }");
+    expect(html).toContain(".ls-bcell a { display:block !important; }");
+    // One button, or the classic frame: unchanged.
+    expect(compileEmailDocument(sectioned([block("button", { label: "Go", href: "https://a.test" })])).html).not.toContain("ls-bcell");
+    expect(compileEmailDocument(classic([pair])).html).not.toContain("ls-bcell");
   });
 });
