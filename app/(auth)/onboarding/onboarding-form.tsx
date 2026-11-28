@@ -1,8 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import {
   ArrowRightIcon,
@@ -51,7 +50,6 @@ const orgTypeCopy: Record<
 };
 
 export function OnboardingForm() {
-  const router = useRouter();
   const { data: session } = useSession();
   const unverifiedEmail =
     session?.user && !session.user.hasVerifiedEmail ? session.user.email : null;
@@ -59,9 +57,16 @@ export function OnboardingForm() {
   const [orgName, setOrgName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // The button's `disabled` only applies after React re-renders, so a fast
+  // double click (or Enter + click) can submit twice: the first request makes
+  // the workspace and the second hits the workspace limit and shows its error.
+  // A ref blocks the second submit at once.
+  const submitting = useRef(false);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
     setError(null);
     setLoading(true);
 
@@ -76,14 +81,18 @@ export function OnboardingForm() {
       if (!data.ok) {
         setError(data.error || "Could not create organization.");
         setLoading(false);
+        submitting.current = false;
         return;
       }
 
-      router.push("/dashboard");
-      router.refresh();
+      // A full page load, not router.push: the dashboard layout reads the
+      // active-workspace cookie this response just set, so a fresh request
+      // is the reliable way to land there with it.
+      window.location.assign("/dashboard");
     } catch {
       setError("Could not reach the server.");
       setLoading(false);
+      submitting.current = false;
     }
   }
 
