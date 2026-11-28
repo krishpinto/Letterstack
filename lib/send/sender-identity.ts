@@ -16,7 +16,9 @@ export const FROM_LOCALPART_RE =
 
 /**
  * A campaign may only send from the shared verified address (MAIL_FROM),
- * any local part on one of the organization's verified custom domains, or
+ * the workspace's own address on the shared domain (`sharedAddress`, e.g.
+ * kripsy@letterstack.site, when it has claimed one), any local part on one
+ * of the organization's verified custom domains, or
  * (exact match only — Gmail sends as itself, no arbitrary local part) one
  * of the org's connected Gmail mailboxes.
  *
@@ -27,13 +29,19 @@ export const FROM_LOCALPART_RE =
  * org" check should need to know. That ownership check happens separately,
  * at the campaign create/edit routes, right where the requesting user is
  * already in scope.
+ *
+ * Every other local part on the shared domain is refused. SES would send any
+ * of them (it verifies the whole domain), so this is the only thing that
+ * stops one workspace sending as another's address, or as billing@.
  */
 export function isAllowedFromEmail(
   email: string,
   verifiedDomains: string[],
   mailboxEmails: string[] = [],
+  sharedAddress: string | null = null,
 ): boolean {
   if (email === (process.env.MAIL_FROM ?? "")) return email.length > 0;
+  if (sharedAddress && email.toLowerCase() === sharedAddress.toLowerCase()) return true;
   if (mailboxEmails.some((m) => m.toLowerCase() === email.toLowerCase())) return true;
 
   const at = email.lastIndexOf("@");
