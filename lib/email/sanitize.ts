@@ -404,6 +404,10 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
         ...base,
         type: "text",
         eyebrow: optionalText(block.eyebrow),
+        eyebrowStyle:
+          block.eyebrowStyle === undefined
+            ? undefined
+            : oneOf(block.eyebrowStyle, ["text", "badge"] as const, "text"),
         heading: sanitizeEmailHtml(block.heading),
         body: sanitizeEmailHtml(block.body),
         align,
@@ -533,6 +537,19 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
         type: "footer",
         companyName: text(block.companyName),
         address: text(block.address),
+      };
+    case "badge":
+      return {
+        ...block,
+        ...base,
+        type: "badge",
+        text: text(block.text),
+        align,
+        pillColor: safeColor(block.pillColor),
+        pillTextColor: safeColor(block.pillTextColor),
+        radius: safeNumber(block.radius, 999, 0, 999),
+        size: oneOf(block.size, ["sm", "md", "lg"] as const, "md"),
+        uppercase: typeof block.uppercase === "boolean" ? block.uppercase : true,
       };
     default:
       return null;

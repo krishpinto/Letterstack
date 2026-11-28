@@ -168,6 +168,50 @@ function RawHtmlFrame({
   );
 }
 
+const BADGE_SIZES = {
+  sm: { fontSize: 11, padding: "4px 10px" },
+  md: { fontSize: 12, padding: "6px 14px" },
+  lg: { fontSize: 14, padding: "8px 18px" },
+} as const;
+
+/** The badge pill as the compiler draws it (see badgePill in the compiler). */
+function BadgePill({
+  label,
+  background,
+  color,
+  radius,
+  size,
+  uppercase,
+  muted,
+}: {
+  label: string;
+  background: string;
+  color: string;
+  radius: number;
+  size: keyof typeof BADGE_SIZES;
+  uppercase: boolean;
+  muted?: boolean;
+}) {
+  return (
+    <span
+      className={cn("inline-block whitespace-nowrap", muted && "opacity-40")}
+      style={{
+        background,
+        color,
+        borderRadius: radius,
+        fontSize: BADGE_SIZES[size].fontSize,
+        padding: BADGE_SIZES[size].padding,
+        fontWeight: 700,
+        lineHeight: 1.2,
+        letterSpacing: uppercase ? 1 : 0,
+        textTransform: uppercase ? "uppercase" : "none",
+      }}
+    >
+      {label}
+    </span>
+  );
+}
+
 function getButtonColors(
   variant: ButtonVariant | undefined,
   settings: EmailDocument["settings"],
@@ -327,10 +371,36 @@ export function CanvasBlockPreview({
         </div>
       );
 
+    case "badge":
+      return (
+        <div style={{ padding: `24px ${s.padding}px 0`, textAlign: block.align, fontFamily: s.fontFamily }}>
+          <BadgePill
+            label={block.text || "Badge"}
+            background={block.pillColor ?? s.accentColor}
+            color={block.pillTextColor ?? "#ffffff"}
+            radius={block.radius}
+            size={block.size}
+            uppercase={block.uppercase}
+            muted={!block.text.trim()}
+          />
+        </div>
+      );
+
     case "text":
       return (
         <div style={{ padding: `28px ${s.padding}px 18px`, textAlign: block.align, fontFamily: s.fontFamily }}>
-          {(block.eyebrow || editable) && (
+          {block.eyebrow && block.eyebrowStyle === "badge" && !editable ? (
+            <div style={{ marginBottom: 12 }}>
+              <BadgePill
+                label={block.eyebrow}
+                background={s.accentColor}
+                color="#ffffff"
+                radius={999}
+                size="sm"
+                uppercase
+              />
+            </div>
+          ) : (block.eyebrow || editable) && (
             editable ? (
               <textarea
                 value={block.eyebrow ?? ""}

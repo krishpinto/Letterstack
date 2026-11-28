@@ -176,3 +176,57 @@ describe("two-tone headlines", () => {
     expect(html).toContain('<span style="color: rgb(224, 92, 58);">season</span>');
   });
 });
+
+describe("badge block", () => {
+  it("renders a pill cell with its own colours, radius and alignment", () => {
+    const { html, text } = compileEmailDocument(
+      doc([
+        block("badge", {
+          text: "Members only",
+          pillColor: "#0F3D2E",
+          pillTextColor: "#F5E6C8",
+          radius: 999,
+          size: "lg",
+          align: "center",
+        }),
+      ]),
+    );
+    const cell = parse(html).querySelector<HTMLElement>("td[bgcolor]")!;
+    expect(cell.textContent).toBe("Members only");
+    expect(cell.getAttribute("bgcolor")).toBe("#0F3D2E");
+    expect(cell.style.borderRadius).toBe("999px");
+    expect(cell.style.color).toBe("rgb(245, 230, 200)");
+    expect(cell.style.fontSize).toBe("14px");
+    expect(cell.style.textTransform).toBe("uppercase");
+    expect(cell.closest("table")?.getAttribute("align")).toBe("center");
+    expect(text).toContain("Members only");
+  });
+
+  it("defaults to the theme accent and leaves an empty badge out", () => {
+    const { html } = compileEmailDocument(
+      doc([block("badge"), block("badge", { text: "  " })], { accentColor: "#123456" }),
+    );
+    expect(html.match(/bgcolor="#123456"/g)).toHaveLength(1);
+  });
+
+  it("escapes the label", () => {
+    const { html } = compileEmailDocument(doc([block("badge", { text: "<b>x</b>" })]));
+    expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+  });
+
+  it("draws a text-section eyebrow as a pill only when asked", () => {
+    const plain = compileEmailDocument(doc([block("text", { eyebrow: "Issue 4" })])).html;
+    const pill = compileEmailDocument(
+      doc([block("text", { eyebrow: "Issue 4", eyebrowStyle: "badge" })]),
+    ).html;
+    expect(plain).not.toContain("border-radius:999px");
+    expect(pill).toContain("border-radius:999px");
+  });
+
+  it("sanitizes badge colours", () => {
+    const clean = sanitizeEmailDocument(
+      doc([block("badge", { pillColor: "red;x:y", pillTextColor: "#fff" })]),
+    );
+    expect(clean.blocks[0]).toMatchObject({ pillColor: undefined, pillTextColor: "#fff" });
+  });
+});

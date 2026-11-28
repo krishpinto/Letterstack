@@ -61,7 +61,8 @@ export type EmailBlock =
   | VideoBlock
   | SocialBlock
   | LogoBlock
-  | FooterBlock;
+  | FooterBlock
+  | BadgeBlock;
 
 export type BaseBlock<TType extends string> = {
   id: string;
@@ -74,6 +75,8 @@ export type BaseBlock<TType extends string> = {
 
 export type TextBlock = BaseBlock<"text"> & {
   eyebrow?: string;
+  /** "badge" draws the eyebrow as an accent pill; plain text when unset. */
+  eyebrowStyle?: "text" | "badge";
   heading: string;
   body: string;
   align: TextAlign;
@@ -216,6 +219,22 @@ export type FooterBlock = BaseBlock<"footer"> & {
   /** Legacy: old saved documents may carry this; the compiler now appends its
    * own unsubscribe section to every email instead of rendering this. */
   unsubscribeText?: string;
+};
+
+export type BadgeSize = "sm" | "md" | "lg";
+
+/** A pill label, usually above a headline ("New season", "Members only"). */
+export type BadgeBlock = BaseBlock<"badge"> & {
+  text: string;
+  align: TextAlign;
+  /** Pill fill; the theme accent when unset. */
+  pillColor?: string;
+  /** Label colour; white when unset. */
+  pillTextColor?: string;
+  /** px; 999 is a full pill. */
+  radius: number;
+  size: BadgeSize;
+  uppercase: boolean;
 };
 
 export type TextAlign = "left" | "center" | "right";
@@ -473,6 +492,16 @@ export function createBlock(type: EmailBlock["type"]): EmailBlock {
         type: "footer",
         companyName: "Your Organization",
         address: "123 Main St, City, State 12345",
+      };
+    case "badge":
+      return {
+        id: createId(),
+        type: "badge",
+        text: "New this season",
+        align: "left",
+        radius: 999,
+        size: "md",
+        uppercase: true,
       };
   }
 }

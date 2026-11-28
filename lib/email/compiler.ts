@@ -1,5 +1,7 @@
 import type {
   ArticleCardBlock,
+  BadgeBlock,
+  BadgeSize,
   ButtonBlock,
   ButtonVariant,
   ColumnsBlock,
@@ -227,6 +229,8 @@ const BLOCK_STYLE_FIELDS = [
   "borderColor",
   "columnBackgroundColor",
   "fontFamily",
+  "pillColor",
+  "pillTextColor",
 ] as const;
 
 /**
@@ -338,7 +342,57 @@ function renderBlockInner(block: EmailBlock, document: EmailDocument): string {
       return renderLogoBlock(block, document);
     case "footer":
       return renderFooterBlock(block, document);
+    case "badge":
+      return renderBadgeBlock(block, document);
   }
+}
+
+const BADGE_SIZES: Record<BadgeSize, { font: number; py: number; px: number }> = {
+  sm: { font: 11, py: 4, px: 10 },
+  md: { font: 12, py: 6, px: 14 },
+  lg: { font: 14, py: 8, px: 18 },
+};
+
+/**
+ * A pill label as a one-cell table: the cell carries the fill and padding,
+ * which Outlook honours (it ignores padding on inline elements). Outlook on
+ * Windows draws the corners square.
+ */
+function badgePill(
+  label: string,
+  opts: {
+    background: string;
+    color: string;
+    radius: number;
+    size: BadgeSize;
+    uppercase: boolean;
+    fontFamily: string;
+    align: string;
+  },
+): string {
+  const z = BADGE_SIZES[opts.size];
+  const caps = opts.uppercase ? "letter-spacing:1px;text-transform:uppercase;" : "letter-spacing:0;";
+  return `<table role="presentation" cellspacing="0" cellpadding="0" border="0" align="${opts.align}" style="border-collapse:separate;"><tr><td bgcolor="${opts.background}" style="background:${opts.background};border-radius:${opts.radius}px;padding:${z.py}px ${z.px}px;mso-padding-alt:${z.py}px ${z.px}px;color:${opts.color};font-family:${opts.fontFamily};font-size:${z.font}px;line-height:1.2;font-weight:700;${caps}white-space:nowrap;">${escapeHtml(label)}</td></tr></table>`;
+}
+
+function renderBadgeBlock(block: BadgeBlock, document: EmailDocument) {
+  if (!block.text.trim()) return "";
+  const p = document.settings.padding;
+  const pill = badgePill(block.text, {
+    background: block.pillColor ?? document.settings.accentColor,
+    color: block.pillTextColor ?? "#ffffff",
+    radius: block.radius,
+    size: block.size,
+    uppercase: block.uppercase,
+    fontFamily: document.settings.fontFamily,
+    align: block.align,
+  });
+  return `
+            <tr>
+              <td align="${block.align}" style="padding:24px ${p}px 0 ${p}px;">
+                ${pill}
+              </td>
+            </tr>`;
 }
 
 function renderTextBlock(block: TextBlock, document: EmailDocument) {
@@ -346,9 +400,19 @@ function renderTextBlock(block: TextBlock, document: EmailDocument) {
   const ff = document.settings.fontFamily;
   const p = document.settings.padding;
 
-  const eyebrow = block.eyebrow
-    ? `<p style="margin:0 0 8px 0;color:${document.settings.accentColor};font-family:${ff};font-size:12px;font-weight:700;letter-spacing:0;text-transform:uppercase;">${escapeHtml(block.eyebrow)}</p>`
-    : "";
+  const eyebrow = !block.eyebrow
+    ? ""
+    : block.eyebrowStyle === "badge"
+      ? `${badgePill(block.eyebrow, {
+          background: document.settings.accentColor,
+          color: "#ffffff",
+          radius: 999,
+          size: "sm",
+          uppercase: true,
+          fontFamily: ff,
+          align: block.align,
+        })}<div style="height:12px;line-height:12px;font-size:1px;">&nbsp;</div>`
+      : `<p style="margin:0 0 8px 0;color:${document.settings.accentColor};font-family:${ff};font-size:12px;font-weight:700;letter-spacing:0;text-transform:uppercase;">${escapeHtml(block.eyebrow)}</p>`;
 
   const headingHtml = stripOuterP(block.heading);
   const bodyType = textType(document, "body", "font-size:16px;line-height:1.65;");
@@ -707,6 +771,8 @@ function blockToText(block: EmailBlock): string[] {
       ];
     case "logo":
       return [block.src && block.href ? linkText(block.alt, block.href) : ""];
+    case "badge":
+      return [block.text];
     case "footer":
       // The compiler already appends a guaranteed unsubscribe section to every
       // email, so the footer block carries only the identity lines.

@@ -41,6 +41,8 @@ import {
   updateBlock,
   type ArticleCardBlock,
   type ArticleCtaStyle,
+  type BadgeBlock,
+  type BadgeSize,
   type BorderStyle,
   type ButtonBlock,
   type ButtonVariant,
@@ -177,6 +179,7 @@ export function BlockInspector({
                 {block.type === "social"      && <SocialBlockFields      block={block} onChange={setBlock} />}
                 {block.type === "logo"        && <LogoBlockFields        block={block} onChange={setBlock} />}
                 {block.type === "footer"      && <FooterBlockFields      block={block} onChange={setBlock} />}
+                {block.type === "badge"       && <BadgeBlockFields       block={block} document={document} onChange={setBlock} />}
                 {block.type === "divider" && (
                   <Field>
                     <FieldDescription>Renders as a 1px horizontal rule.</FieldDescription>
@@ -290,6 +293,18 @@ function TextBlockFields({
           id="eyebrow"
           value={block.eyebrow ?? ""}
           onChange={(e) => onChange((b) => ({ ...b, eyebrow: e.target.value }) as TextBlock)}
+        />
+      </Field>
+      <Field>
+        <FieldLabel>Eyebrow style</FieldLabel>
+        <OptionToggle
+          ariaLabel="Eyebrow style"
+          value={block.eyebrowStyle ?? "text"}
+          onChange={(v) => onChange((b) => ({ ...b, eyebrowStyle: v as "text" | "badge" }) as TextBlock)}
+          options={[
+            { value: "text", label: "Text" },
+            { value: "badge", label: "Pill" },
+          ]}
         />
       </Field>
       <AlignmentField value={block.align} onChange={(align) => onChange((b) => ({ ...b, align }) as TextBlock)} />
@@ -977,6 +992,130 @@ function FooterBlockFields({
           onChange={(e) => onChange((b) => ({ ...b, address: e.target.value }) as FooterBlock)} />
       </Field>
     </>
+  );
+}
+
+const BADGE_SHAPES = [
+  { value: "999", label: "Pill" },
+  { value: "6", label: "Rounded" },
+  { value: "0", label: "Square" },
+];
+
+function BadgeBlockFields({
+  block, document, onChange,
+}: {
+  block: BadgeBlock;
+  document: EmailDocument;
+  onChange: (u: (b: EmailBlock) => EmailBlock) => void;
+}) {
+  const set = (patch: Partial<BadgeBlock>) => onChange((b) => ({ ...b, ...patch }) as BadgeBlock);
+  const shape = BADGE_SHAPES.some((s) => Number(s.value) === block.radius) ? String(block.radius) : "";
+  return (
+    <>
+      <Field>
+        <FieldLabel htmlFor="badge-text">Label</FieldLabel>
+        <Input id="badge-text" value={block.text} onChange={(e) => set({ text: e.target.value })} />
+        <FieldDescription>Sits above a headline. An empty badge is left out of the email.</FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel>Size</FieldLabel>
+        <OptionToggle
+          ariaLabel="Badge size"
+          value={block.size}
+          onChange={(v) => set({ size: v as BadgeSize })}
+          options={[
+            { value: "sm", label: "Small" },
+            { value: "md", label: "Medium" },
+            { value: "lg", label: "Large" },
+          ]}
+        />
+      </Field>
+      <Field>
+        <FieldLabel>Shape</FieldLabel>
+        <OptionToggle
+          ariaLabel="Badge shape"
+          value={shape}
+          onChange={(v) => set({ radius: Number(v) })}
+          options={BADGE_SHAPES}
+        />
+      </Field>
+      <Field>
+        <FieldLabel>Capitals</FieldLabel>
+        <OptionToggle
+          ariaLabel="Uppercase"
+          value={block.uppercase ? "on" : "off"}
+          onChange={(v) => set({ uppercase: v === "on" })}
+          options={[
+            { value: "on", label: "Uppercase" },
+            { value: "off", label: "As typed" },
+          ]}
+        />
+      </Field>
+      <ColorField
+        label="Pill colour"
+        value={block.pillColor}
+        fallback={document.settings.accentColor}
+        placeholder="Theme accent"
+        onChange={(pillColor) => set({ pillColor })}
+      />
+      <ColorField
+        label="Text colour"
+        value={block.pillTextColor}
+        fallback="#ffffff"
+        placeholder="White"
+        onChange={(pillTextColor) => set({ pillTextColor })}
+      />
+      <AlignmentField value={block.align} onChange={(align) => set({ align })} />
+    </>
+  );
+}
+
+/**
+ * A colour override: swatch + hex field + Clear. Unset (undefined) means the
+ * block follows the theme; `fallback` is what the swatch shows meanwhile.
+ */
+function ColorField({
+  label,
+  value,
+  fallback,
+  placeholder,
+  onChange,
+}: {
+  label: string;
+  value: string | undefined;
+  fallback: string;
+  placeholder: string;
+  onChange: (value: string | undefined) => void;
+}) {
+  return (
+    <Field>
+      <FieldLabel>{label}</FieldLabel>
+      <div className="flex items-center gap-2">
+        <div className="grid flex-1 grid-cols-[28px_1fr] items-center gap-2">
+          <input
+            type="color"
+            aria-label={label}
+            value={value ?? fallback}
+            onChange={(e) => onChange(e.target.value)}
+            className="h-7 w-7 cursor-pointer rounded border p-0.5"
+          />
+          <Input
+            value={value ?? ""}
+            placeholder={placeholder}
+            onChange={(e) => onChange(e.target.value || undefined)}
+            className="h-7 font-mono text-xs"
+          />
+        </div>
+        {value && (
+          <Button
+            variant="ghost" size="sm" className="h-7 shrink-0 px-2 text-xs"
+            onClick={() => onChange(undefined)}
+          >
+            Clear
+          </Button>
+        )}
+      </div>
+    </Field>
   );
 }
 
