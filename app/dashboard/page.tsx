@@ -316,17 +316,24 @@ export default function DashboardHome() {
     },
   ];
   // Each campaign with a known open rate becomes one point on the radar's
-  // perimeter (labelled by name), and open rate is the single series polygon.
+  // perimeter, and open rate is the single series polygon. Points are keyed
+  // by campaign id: Recharts merges points that share a category, so keying
+  // by the shortened name collapsed "Monthly newsletter: Oct" and "…: Nov"
+  // into one spoke. The short name is only the axis label, and the tooltip
+  // shows the full name.
   const openRateRadar = recentCampaigns
     .filter((c) => c.openRate !== null)
     .slice(0, MAX_RADAR_POINTS)
     .map((c) => {
       const name = c.name || "Untitled";
       return {
-        campaign: name.length > 12 ? `${name.slice(0, 12)}…` : name,
+        id: c.id,
+        name,
+        shortName: name.length > 12 ? `${name.slice(0, 12)}…` : name,
         openRate: c.openRate as number,
       };
     });
+  const radarShortName = new Map(openRateRadar.map((p) => [p.id, p.shortName]));
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
@@ -489,12 +496,19 @@ export default function DashboardHome() {
                     chartProps={{ outerRadius: "68%" }}
                   >
                     <EvilPolarGrid />
-                    <EvilPolarAngleAxis dataKey="campaign" />
+                    <EvilPolarAngleAxis
+                      dataKey="id"
+                      tickFormatter={(id: string) => radarShortName.get(id) ?? ""}
+                    />
                     {/* Fixed 0–100% scale so the polygon reflects real open
                         rates rather than auto-scaling to the largest one. */}
                     <EvilPolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
                     <EvilRadar dataKey="openRate" variant="filled" />
-                    <EvilRadarTooltip />
+                    <EvilRadarTooltip
+                      labelFormatter={(_label, payload) =>
+                        (payload?.[0]?.payload as { name?: string } | undefined)?.name ?? ""
+                      }
+                    />
                   </EvilRadarChart>
                 </div>
               </div>
