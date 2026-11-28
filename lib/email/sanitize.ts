@@ -540,6 +540,7 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
         type: "social",
         links: Array.isArray(block.links) ? block.links.map(sanitizeSocialLink) : [],
         align: oneOf(block.align, ALIGNS, "center"),
+        iconStyle: optionalOneOf(block.iconStyle, ["brand", "dark", "light"] as const),
       };
     case "logo":
       return {

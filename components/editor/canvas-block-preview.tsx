@@ -28,7 +28,7 @@ import {
 } from "@/lib/email/buttons";
 import { htmlToText } from "@/lib/email/plain-text";
 import { safeColor, safeFontFamily } from "@/lib/email/sanitize";
-import { socialIconSrc, socialLabel } from "@/lib/email/social";
+import { socialIconSize, socialIconSrc, socialLabel } from "@/lib/email/social";
 import { mix } from "@/lib/email/kit/palette";
 import {
   headingTypeStyle,
@@ -771,11 +771,14 @@ export function CanvasBlockPreview({
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 key={link.id}
-                src={socialIconSrc(link)}
+                src={socialIconSrc(link, "", block.iconStyle)}
                 alt={socialLabel(link)}
                 title={socialLabel(link)}
+                width={socialIconSize(block.iconStyle)}
+                height={socialIconSize(block.iconStyle)}
                 className={cn(
-                  "h-8 w-8 rounded-full object-cover",
+                  "rounded-full object-cover",
+                  { 32: "h-8 w-8", 28: "mx-0.5 h-7 w-7", 24: "mx-1 h-6 w-6" }[socialIconSize(block.iconStyle)],
                   !link.url.trim() && "opacity-40",
                 )}
               />

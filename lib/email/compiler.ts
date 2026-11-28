@@ -34,7 +34,7 @@ import { googleFontsHref } from "./fonts";
 import { htmlToText, linkText } from "./plain-text";
 import { normalizeImageUrl, normalizeLinkUrl, sanitizeEmailDocument } from "./sanitize";
 import { getEmailContainerShadow } from "./shadow";
-import { socialIconSrc, socialLabel } from "./social";
+import { socialIconSize, socialIconSrc, socialLabel } from "./social";
 import {
   CLASSIC_TYPE_SCALE,
   HEADING_LEVEL_ROLE,
@@ -1068,10 +1068,13 @@ function renderSocialBlock(block: SocialBlock, document: RenderDoc) {
     .filter((link) => link.url)
     .map((link) => {
       const label = escapeAttribute(socialLabel(link));
-      const src = escapeAttribute(socialIconSrc(link, SOCIAL_ASSET_BASE));
+      const src = escapeAttribute(socialIconSrc(link, SOCIAL_ASSET_BASE, block.iconStyle));
       // width/height as attributes as well as CSS: Outlook sizes from the
       // attributes and ignores the style. border:0 kills its blue link ring.
-      return `<a${hrefAttr(link.url)} title="${label}" style="display:inline-block;margin:0 4px;text-decoration:none;"><img src="${src}" alt="${label}" width="32" height="32" style="display:block;width:32px;height:32px;border:0;outline:none;text-decoration:none;" /></a>`;
+      // Bare glyphs (dark, light) are smaller and sit further apart.
+      const size = socialIconSize(block.iconStyle);
+      const margin = size === 32 ? 4 : 6;
+      return `<a${hrefAttr(link.url)} title="${label}" style="display:inline-block;margin:0 ${margin}px;text-decoration:none;"><img src="${src}" alt="${label}" width="${size}" height="${size}" style="display:block;width:${size}px;height:${size}px;border:0;outline:none;text-decoration:none;" /></a>`;
     })
     .join("");
   return `

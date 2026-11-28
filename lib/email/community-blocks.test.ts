@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// The blocks the community templates need: progress and agenda.
+// The blocks the community templates need: progress, agenda and
+// monochrome social icons.
 import { describe, expect, it, vi } from "vitest";
 
 vi.hoisted(() => {
@@ -14,6 +15,7 @@ import {
   type EmailDocument,
 } from "./document";
 import { sanitizeBlock } from "./sanitize";
+import { socialIconSize, socialIconSrc } from "./social";
 
 function block<T extends EmailBlock["type"]>(type: T, patch: Partial<Extract<EmailBlock, { type: T }>> = {}) {
   return { ...createBlock(type), ...patch } as EmailBlock;
@@ -101,5 +103,32 @@ describe("agenda block", () => {
     // Escaped where it is written.
     const { html } = compileEmailDocument(classic([clean as EmailBlock]));
     expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+  });
+});
+
+describe("social icon styles", () => {
+  const link = { id: "1", platform: "facebook" as const, url: "https://example.org" };
+
+  it("serves each style from its own folder at its own size", () => {
+    expect(socialIconSrc(link, "https://x.test")).toBe("https://x.test/social/facebook.png");
+    expect(socialIconSrc(link, "https://x.test", "dark")).toBe("https://x.test/social/dark/facebook.png");
+    expect(socialIconSrc(link, "", "light")).toBe("/social/light/facebook.png");
+    expect([socialIconSize(undefined), socialIconSize("dark"), socialIconSize("light")]).toEqual([32, 28, 24]);
+  });
+
+  it("keeps a custom icon whatever the style", () => {
+    const custom = { id: "2", platform: "custom" as const, url: "https://a.test", iconSrc: "https://a.test/i.png" };
+    expect(socialIconSrc(custom, "", "dark")).toBe("https://a.test/i.png");
+  });
+
+  it("compiles the chosen style, and the coloured tiles by default", () => {
+    const html = (iconStyle?: "dark" | "light") =>
+      compileEmailDocument(classic([block("social", { links: [link], ...(iconStyle ? { iconStyle } : {}) })])).html;
+    expect(html()).toContain('/social/facebook.png" alt="Facebook" width="32" height="32"');
+    expect(html("light")).toContain('/social/light/facebook.png" alt="Facebook" width="24" height="24"');
+  });
+
+  it("drops an unknown style", () => {
+    expect(sanitizeBlock({ ...createBlock("social"), iconStyle: "neon" })).toMatchObject({ iconStyle: undefined });
   });
 });

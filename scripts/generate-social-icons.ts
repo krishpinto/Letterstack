@@ -17,12 +17,14 @@ import * as path from "path";
 import sharp from "sharp";
 import * as simpleIcons from "simple-icons";
 
-import { SOCIAL_PLATFORMS } from "../lib/email/social";
+import { SOCIAL_MONO_COLORS, SOCIAL_PLATFORMS } from "../lib/email/social";
 
 /** Rendered size. Displayed at half this, so it stays crisp on retina. */
 const SIZE = 64;
 /** The glyph's box inside the tile — the rest is padding. */
 const GLYPH = 30;
+/** Rendered size of a monochrome glyph, shown at 24px. */
+const MONO = 48;
 
 const OUT_DIR = path.join(process.cwd(), "public", "social");
 
@@ -52,6 +54,21 @@ async function main() {
     const file = path.join(OUT_DIR, `${platform.id}.png`);
     await sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toFile(file);
     console.log(`${platform.id.padEnd(10)} ${platform.brand}  ${fs.statSync(file).size} bytes`);
+
+    // The monochrome sets, at 48px for a 24px box. "light" is the bare white
+    // glyph, for dark bands. "dark" sits on a white disc: a mail app that
+    // darkens a light email does not darken images, and a bare dark glyph
+    // would vanish on the darkened page.
+    for (const [style, color] of Object.entries(SOCIAL_MONO_COLORS)) {
+      const disc = style === "dark" ? `<circle cx="12" cy="12" r="12" fill="#ffffff"/>` : "";
+      const inner = style === "dark" ? `<g transform="translate(5.5 5.5) scale(0.5417)">` : "<g>";
+      const glyph = `<svg xmlns="http://www.w3.org/2000/svg" width="${MONO}" height="${MONO}" viewBox="0 0 24 24">
+  ${disc}${inner}<path d="${glyphPath(platform.art)}" fill="${color}"/></g>
+</svg>`;
+      const dir = path.join(OUT_DIR, style);
+      fs.mkdirSync(dir, { recursive: true });
+      await sharp(Buffer.from(glyph)).png({ compressionLevel: 9, palette: true }).toFile(path.join(dir, `${platform.id}.png`));
+    }
   }
 
   console.log(`\n${SOCIAL_PLATFORMS.length} icons written to public/social/`);

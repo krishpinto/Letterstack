@@ -65,6 +65,7 @@ import {
   type ProgressBlock,
   type RawHtmlBlock,
   type SocialBlock,
+  type SocialIconStyle,
   type SpacerBlock,
   type TextAlign,
   type TextBlock,
@@ -1125,6 +1126,22 @@ function SocialBlockFields({
         links={block.links}
         onChange={(links) => onChange((b) => ({ ...b, links }) as SocialBlock)}
       />
+      <Field>
+        <FieldLabel>Icons</FieldLabel>
+        <OptionToggle
+          ariaLabel="Icon style"
+          value={block.iconStyle ?? "brand"}
+          onChange={(v) =>
+            onChange((b) => ({ ...b, iconStyle: v === "brand" ? undefined : (v as SocialIconStyle) }) as SocialBlock)
+          }
+          options={[
+            { value: "brand", label: "Colour" },
+            { value: "dark", label: "Dark" },
+            { value: "light", label: "White" },
+          ]}
+        />
+        <FieldDescription>Dark is a dark glyph on a white disc, for light footers. White is a bare white glyph, for dark bands.</FieldDescription>
+      </Field>
       <AlignmentField value={block.align} onChange={(align) => onChange((b) => ({ ...b, align }) as SocialBlock)} />
     </>
   );

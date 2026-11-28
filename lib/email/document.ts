@@ -319,9 +319,17 @@ export type SocialLink = {
   label?: string;
 };
 
+export type SocialIconStyle = "brand" | "dark" | "light";
+
 export type SocialBlock = BaseBlock<"social"> & {
   links: SocialLink[];
   align: TextAlign;
+  /**
+   * brand (or unset): the platform's coloured tile, 32px. dark: a near-black
+   * glyph on a white disc, 28px, for light footers. light: the bare white
+   * glyph, 24px, for dark bands.
+   */
+  iconStyle?: SocialIconStyle;
 };
 
 export type LogoBlock = BaseBlock<"logo"> & {
