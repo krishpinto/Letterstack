@@ -1,0 +1,13 @@
+You're invited
+Doors open at 7.
+
+Late night social
+
+Friday, 7pm.
+
+RSVP (mailto:events@example.com)
+
+Example Events
+3 Example Lane
+
+To unsubscribe: {{unsubscribe_url}}

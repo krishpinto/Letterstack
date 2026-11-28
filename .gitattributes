@@ -1,0 +1,2 @@
+# Compiled-email snapshots are compared byte for byte; keep them LF on every OS.
+lib/email/__snapshots__/** text eol=lf
