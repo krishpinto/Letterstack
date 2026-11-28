@@ -241,7 +241,6 @@ function encodeWord(value: string): string {
 export function formatFromAddress(name: string, email: string): string {
   const clean = name.replace(/[\r\n]+/g, " ").trim();
   if (!clean) return email;
-  // eslint-disable-next-line no-control-regex
   if (!/^[\x20-\x7E]*$/.test(clean)) return `${encodeWord(clean)} <${email}>`;
   if (/^[A-Za-z0-9!#$%&'*+\-/=?^_`{|}~ ]+$/.test(clean)) return `${clean} <${email}>`;
   return `"${clean.replace(/(["\\])/g, "\\$1")}" <${email}>`;
