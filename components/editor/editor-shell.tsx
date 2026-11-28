@@ -50,6 +50,7 @@ import {
 import { FormattingToolbar } from "@/components/editor/formatting-toolbar"
 import { SectionList, type SectionActions } from "@/components/editor/section-canvas"
 import { SectionInspector } from "@/components/editor/section-inspector"
+import { AddSectionPicker } from "@/components/editor/add-section-picker"
 import { StylesPanel } from "@/components/editor/styles-panel"
 import { useWebFonts } from "@/components/editor/font-select"
 import { EmailSizeNotice, useCompiledSize } from "@/components/editor/email-size-notice"
@@ -113,7 +114,6 @@ import {
 import {
   allBlocks,
   createBlock,
-  createSection,
   customiseLegacySection,
   duplicateBlock,
   duplicateSection,
@@ -135,6 +135,7 @@ import {
   updateBlock,
   type EmailBlock,
   type EmailDocument,
+  type EmailSection,
   type StoredEmailDocument,
 } from "@/lib/email/document"
 import { compileEmailDocument } from "@/lib/email/compiler"
@@ -817,17 +818,17 @@ export function EditorShell({
     setSelectedBlockId("")
     setRightPanel("section")
   }, [])
-  const handleAddSection = React.useCallback(
-    (index: number) => {
-      let added = ""
-      updateDocument((current) => {
-        const section = createSection(current)
-        added = section.id
-        return insertSection(current, index, section)
-      })
-      if (added) handleSelectSection(added)
+  // Where the "Add section" picker will insert, or null while it is closed.
+  const [pickerIndex, setPickerIndex] = React.useState<number | null>(null)
+  const handleAddSection = React.useCallback((index: number) => setPickerIndex(index), [])
+  const handlePickSection = React.useCallback(
+    (section: EmailSection) => {
+      const index = pickerIndex ?? documentRef.current.sections.length
+      updateDocument((current) => insertSection(current, index, section))
+      setPickerIndex(null)
+      handleSelectSection(section.id)
     },
-    [handleSelectSection, updateDocument]
+    [handleSelectSection, pickerIndex, updateDocument]
   )
   const handleMoveSection = React.useCallback(
     (id: string, direction: -1 | 1) =>
@@ -1057,6 +1058,15 @@ export function EditorShell({
               )}
 
             </div>
+
+      <AddSectionPicker
+        open={pickerIndex !== null}
+        document={document}
+        onOpenChange={(open) => {
+          if (!open) setPickerIndex(null)
+        }}
+        onPick={handlePickSection}
+      />
 
       {/* Save as Template Dialog */}
       <Dialog open={saveTemplateDialogOpen} onOpenChange={setSaveTemplateDialogOpen}>
