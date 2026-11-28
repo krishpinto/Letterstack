@@ -52,7 +52,13 @@ import { SortableBlockList } from "@/components/editor/sortable-block-list"
 import { StylesPanel } from "@/components/editor/styles-panel"
 import { useWebFonts } from "@/components/editor/font-select"
 import { EmailSizeNotice, useCompiledSize } from "@/components/editor/email-size-notice"
-import { GMAIL_CLIP_MESSAGE, formatKb, gmailClipRisk, htmlBytes } from "@/lib/email/size"
+import {
+  GMAIL_CLIP_MESSAGE,
+  estimateSentBytes,
+  formatKb,
+  gmailClipRisk,
+  htmlBytes,
+} from "@/lib/email/size"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -1439,7 +1445,7 @@ function EmailHtmlPane({
       <div className="flex shrink-0 items-center justify-between border-b px-4 py-2">
         <p className="text-xs font-medium text-muted-foreground">
           Compiled email HTML — exactly what gets sent · {formatKb(htmlBytes(html))}
-          {gmailClipRisk(htmlBytes(html)) !== "ok" && (
+          {gmailClipRisk(estimateSentBytes(html)) !== "ok" && (
             <span className="ml-2 font-semibold text-amber-600 dark:text-amber-400">
               {GMAIL_CLIP_MESSAGE}
             </span>

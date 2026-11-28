@@ -8,6 +8,7 @@ import type {
   EmailBlock,
   EmailDocument,
   EmailDocumentV1,
+  EmailSection,
   FooterBlock,
   HeadingBlock,
   LogoBlock,
@@ -15,10 +16,11 @@ import type {
   RawHtmlBlock,
   SocialBlock,
   TextBlock,
+  Sides,
   StoredEmailDocument,
   VideoBlock,
 } from "./document";
-import { flattenToV1 } from "./document";
+import { flattenToV1, isLegacyDocument } from "./document";
 import {
   BUTTON_ICON_HTML,
   isDesignedButton,
@@ -48,7 +50,17 @@ export type CompiledEmail = {
  * document order. A document that is only its legacy section renders exactly
  * as it did before sections existed.
  */
-type RenderDoc = EmailDocumentV1;
+type RenderDoc = EmailDocumentV1 & {
+  /**
+   * Width the blocks can use, before the side padding: the section's inner
+   * width. Unset in the classic frame, where it is settings.maxWidth.
+   */
+  frameWidth?: number;
+  /** Write the type-role classes the phone heading-scale rules target. */
+  roleClasses?: boolean;
+  /** Raw HTML blocks set aside while whitespace is collapsed (section layout). */
+  rawHtml?: string[];
+};
 
 export function compileEmailDocument(input: StoredEmailDocument): CompiledEmail {
   // Sanitized on every compile, not only on save: documents stored before
@@ -58,17 +70,29 @@ export function compileEmailDocument(input: StoredEmailDocument): CompiledEmail 
   const clean = withNormalizedUrls(sanitizeEmailDocument(input));
   // Read before the style values are attribute-escaped below.
   const fontsHref = googleFontsHref(usedFontStacks(flattenToV1(clean)));
-  const document = flattenToV1(withAttributeSafeStyles(clean));
-  const body = document.blocks
-    .map((block) => renderBlock(block, document))
-    .join("");
-  const previewText = escapeHtml(document.settings.previewText);
+  const safe = withAttributeSafeStyles(clean);
+  const document: RenderDoc = flattenToV1(safe);
+  // A document that is still only its legacy section is the classic
+  // single-card email, byte for byte. Everything else uses sections.
+  const html = isLegacyDocument(safe)
+    ? renderClassicFrame(document, fontsHref)
+    : renderSectionLayout(safe, fontsHref);
 
-  const maxWidth = document.settings.maxWidth;
-  // Outlook on Windows ignores max-width, so without a fixed-width table
-  // around it the content stretches to the full reading pane. The wrapper is
-  // inside MSO conditional comments, so only Outlook sees it.
-  const html = `<!doctype html>
+  // Subject and preview text as a header, then the blocks, then the
+  // unsubscribe line — each section separated by a blank line. Empty
+  // sections are skipped, never the blank lines between them.
+  const text = joinSections([
+    [document.subject, document.settings.previewText].filter(Boolean).join("\n"),
+    blocksToPlainText(document),
+    "To unsubscribe: {{unsubscribe_url}}",
+  ]);
+
+  return { html, text };
+}
+
+/** The <head>, shared by both layouts. `extraRules` go inside the phone media query. */
+function renderHead(document: RenderDoc, fontsHref: string | null, extraRules = ""): string {
+  return `<!doctype html>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
   <head>
     <meta charset="utf-8">
@@ -82,10 +106,24 @@ export function compileEmailDocument(input: StoredEmailDocument): CompiledEmail 
       @media only screen and (max-width:480px) {
         .ls-col { display:block !important; width:100% !important; box-sizing:border-box; }
         .ls-gap { display:none !important; }
-        .ls-col.ls-row { display:table-cell !important; width:auto !important; }${mobileRules(document)}
+        .ls-col.ls-row { display:table-cell !important; width:auto !important; }${mobileRules(document)}${extraRules}
       }
     </style>
-  </head>
+  </head>`;
+}
+
+/** The email as it was before sections: every block in one card. */
+function renderClassicFrame(document: RenderDoc, fontsHref: string | null): string {
+  const body = document.blocks
+    .map((block) => renderBlock(block, document))
+    .join("");
+  const previewText = escapeHtml(document.settings.previewText);
+
+  const maxWidth = document.settings.maxWidth;
+  // Outlook on Windows ignores max-width, so without a fixed-width table
+  // around it the content stretches to the full reading pane. The wrapper is
+  // inside MSO conditional comments, so only Outlook sees it.
+  return `${renderHead(document, fontsHref)}
   <body style="margin:0;padding:0;background:${document.settings.backgroundColor};">
     <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${previewText}</div>
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:${document.settings.backgroundColor};width:100%;">
@@ -102,17 +140,274 @@ export function compileEmailDocument(input: StoredEmailDocument): CompiledEmail 
     </table>
   </body>
 </html>`;
+}
 
-  // Subject and preview text as a header, then the blocks, then the
-  // unsubscribe line — each section separated by a blank line. Empty
-  // sections are skipped, never the blank lines between them.
-  const text = joinSections([
-    [document.subject, document.settings.previewText].filter(Boolean).join("\n"),
-    blocksToPlainText(document),
-    "To unsubscribe: {{unsubscribe_url}}",
-  ]);
+// ─── Section layout ───────────────────────────────────────────────────────────
+//
+// Each section is one row of the page table: a full-width band (its
+// background spans the email) or an inset card inside the content width.
+// Outlook on Windows gets fixed pixel widths through MSO conditional tables,
+// and background images through VML (v:rect + v:fill, the Campaign Monitor
+// "bulletproof background" pattern). Phone rules are classes in the one
+// media query, written only for the sections that need them.
 
-  return { html, text };
+/** The phone rules a section needs, and the classes that carry them. */
+type SectionClasses = { row: string[]; card: string[]; inner: string[] };
+
+/**
+ * The email with sections. Page padding above the first section and below
+ * the last, the section gap as spacer rows (Outlook ignores margins), and
+ * the unsubscribe line after the sections where no section can hide it.
+ */
+function renderSectionLayout(document: EmailDocument, fontsHref: string | null): string {
+  const flat: RenderDoc = flattenToV1(document);
+  const s = document.settings;
+  const maxWidth = s.maxWidth;
+  const rules: string[] = [];
+  const rawHtml: string[] = [];
+  const roleClasses = document.sections.some((section) => (section.mobile.headingScale ?? 1) !== 1);
+
+  const gap = s.sectionGap ?? 0;
+  const gapRow = gap
+    ? `<tr><td height="${gap}" style="height:${gap}px;font-size:0;line-height:0;">&nbsp;</td></tr>`
+    : "";
+
+  const last = document.sections[document.sections.length - 1];
+  // The unsubscribe line goes inside the last card when that card is always
+  // shown, so the email ends on the card the way the classic layout does.
+  // Otherwise it is its own row, which no section setting can hide.
+  const unsubscribeInCard = last.layout === "inset" && last.mobile.visibility === "all";
+  const unsubscribe = renderUnsubscribe(flat);
+
+  const rows = document.sections.map((section) => {
+    const classes = sectionClasses(section, document, rules);
+    const inner = renderSectionBlocks(section, flat, { roleClasses, rawHtml });
+    const tail = section === last && unsubscribeInCard ? unsubscribe : "";
+    const row =
+      section.layout === "full"
+        ? renderFullBand(section, inner, classes, s)
+        : renderInsetCard(section, inner, classes, s, tail);
+    return wrapVisibility(section, row);
+  });
+
+  const unsubscribeRow = unsubscribeInCard
+    ? ""
+    : `<tr><td align="center" style="padding:0 12px;">
+<!--[if mso]><table role="presentation" align="center" width="${maxWidth}" cellspacing="0" cellpadding="0" border="0" style="width:${maxWidth}px;"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:${maxWidth}px;">
+${unsubscribe}
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr>`;
+
+  const previewText = escapeHtml(s.previewText);
+  const body = `
+  <body style="margin:0;padding:0;background:${s.backgroundColor};">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${previewText}</div>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:${s.backgroundColor};width:100%;">
+      <tr>
+        <td style="padding:${s.padding}px 0;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;">
+            ${rows.join(gapRow)}
+            ${unsubscribeRow}
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+
+  const head = renderHead(flat, fontsHref, rules.map((rule) => `\n        ${rule}`).join(""));
+  return restoreRawHtml(collapseWhitespace(head + body), rawHtml);
+}
+
+/** The section's blocks in their own table, at the section's inner width. */
+function renderSectionBlocks(
+  section: EmailSection,
+  flat: RenderDoc,
+  opts: { roleClasses: boolean; rawHtml: string[] },
+): string {
+  const ctx: RenderDoc = {
+    ...flat,
+    // A section's own text colour is the default for the blocks inside it.
+    settings: section.textColor ? { ...flat.settings, textColor: section.textColor } : flat.settings,
+    blocks: section.blocks,
+    frameWidth: sectionFrameWidth(section, flat.settings.maxWidth),
+    roleClasses: opts.roleClasses,
+    rawHtml: opts.rawHtml,
+  };
+  const blocks = section.blocks.map((block) => renderBlock(block, ctx)).join("");
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;">${blocks}
+</table>`;
+}
+
+/** Width inside a section's own side padding. Outlook image widths use it. */
+function sectionFrameWidth(section: EmailSection, maxWidth: number): number {
+  return Math.max(1, maxWidth - section.padding.left - section.padding.right);
+}
+
+function sidesCss(sides: Sides): string {
+  return `${sides.top}px ${sides.right}px ${sides.bottom}px ${sides.left}px`;
+}
+
+/**
+ * The classes a section needs on phones, with their rules pushed onto
+ * `rules`. Classes are named by what they do, not by section, so sections
+ * with the same settings share one rule and the <style> block grows with
+ * the number of different settings, not of sections. A section that changes
+ * nothing on phones gets no class and no rule.
+ */
+function sectionClasses(
+  section: EmailSection,
+  document: EmailDocument,
+  rules: string[],
+): SectionClasses {
+  const classes: SectionClasses = { row: [], card: [], inner: [] };
+  const mobile = section.mobile;
+  if (mobile.visibility === "desktop") {
+    classes.row.push("ls-hm");
+    addRule(rules, ".ls-hm { display:none !important; }");
+  } else if (mobile.visibility === "mobile") {
+    classes.row.push("ls-sm");
+    addRule(rules, ".ls-sm { display:table-cell !important; max-height:none !important; overflow:visible !important; }");
+  }
+  if (mobile.padding) {
+    const p = mobile.padding;
+    const name = `ls-p${p.top}-${p.right}-${p.bottom}-${p.left}`;
+    classes.inner.push(name);
+    addRule(rules, `.${name} { padding:${sidesCss(p)} !important; }`);
+  }
+  if (mobile.edgeToEdge && section.layout === "inset") {
+    classes.row.push("ls-e");
+    classes.card.push("ls-c");
+    addRule(rules, ".ls-e { padding-left:0 !important; padding-right:0 !important; }");
+    addRule(rules, ".ls-c { border-radius:0 !important; }");
+  }
+  const scale = mobile.headingScale ?? 1;
+  if (scale !== 1) {
+    const name = `ls-h${Math.round(scale * 100)}`;
+    classes.row.push(name);
+    const type = document.settings.typeScale ?? CLASSIC_TYPE_SCALE;
+    for (const role of ["display", "h1", "h2"] as const) {
+      addRule(rules, `.${name} .ls-t-${role} { font-size:${Math.round(type[role].size * scale)}px !important; }`);
+    }
+  }
+  return classes;
+}
+
+function addRule(rules: string[], rule: string) {
+  if (!rules.includes(rule)) rules.push(rule);
+}
+
+function classAttr(classes: string[]): string {
+  return classes.length ? ` class="${classes.join(" ")}"` : "";
+}
+
+/**
+ * Phone-only sections are hidden inline (display:none, and mso-hide for
+ * Outlook) and shown by their class; the whole row is also left out for
+ * Outlook, which has no phone view. Desktop-only sections are hidden by a
+ * class alone, so a client that ignores <style> shows them: the safe way
+ * round.
+ */
+function wrapVisibility(section: EmailSection, row: string): string {
+  return section.mobile.visibility === "mobile" ? `<!--[if !mso]><!-->${row}<!--<![endif]-->` : row;
+}
+
+function hiddenStyle(section: EmailSection): string {
+  return section.mobile.visibility === "mobile"
+    ? "display:none;max-height:0;overflow:hidden;mso-hide:all;"
+    : "";
+}
+
+/** A CSS url() for a normalized http(s) URL: quotes, parens and spaces percent-encoded. */
+function cssUrl(src: string): string {
+  return src.replace(/["'()\s\\]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+}
+
+function backgroundCss(color: string | undefined, image: EmailSection["backgroundImage"]): string {
+  if (!image) return color ? `background:${color};` : "";
+  const url = `url('${escapeAttribute(cssUrl(image.src))}')`;
+  return `background:${color ? `${color} ` : ""}${url} ${image.position} / ${image.size} no-repeat;`;
+}
+
+/** VML around a cell's content, for a background image in Outlook on Windows. */
+function vmlOpen(image: EmailSection["backgroundImage"], color: string, width: string): string {
+  if (!image) return "";
+  return `<!--[if gte mso 9]><v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" stroke="false" style="${width}"><v:fill type="frame" src="${escapeAttribute(image.src)}" color="${color}" /><v:textbox style="mso-fit-shape-to-text:true" inset="0,0,0,0"><![endif]-->`;
+}
+
+function vmlClose(image: EmailSection["backgroundImage"]): string {
+  return image ? `<!--[if gte mso 9]></v:textbox></v:rect><![endif]-->` : "";
+}
+
+/** A band whose background spans the whole email; its content keeps the content width. */
+function renderFullBand(
+  section: EmailSection,
+  inner: string,
+  classes: SectionClasses,
+  s: EmailDocument["settings"],
+): string {
+  const image = section.backgroundImage;
+  const color = section.backgroundColor ?? (image ? s.backgroundColor : undefined);
+  const attrs = `${color ? ` bgcolor="${color}"` : ""}${image ? ` background="${escapeAttribute(image.src)}"` : ""}`;
+  return `<tr><td${classAttr(classes.row)} align="center" valign="top"${attrs} style="${hiddenStyle(section)}${backgroundCss(color, image)}">
+${vmlOpen(image, color ?? s.backgroundColor, "mso-width-percent:1000;")}
+<!--[if mso]><table role="presentation" align="center" width="${s.maxWidth}" cellspacing="0" cellpadding="0" border="0" style="width:${s.maxWidth}px;"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:${s.maxWidth}px;margin:0 auto;">
+<tr><td${classAttr(classes.inner)} style="padding:${sidesCss(section.padding)};">${inner}</td></tr>
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+${vmlClose(image)}
+</td></tr>`;
+}
+
+/**
+ * A card inside the content width: the classic layout's 12px side gutter,
+ * fill, radius, border and shadow. Outlook draws its corners square.
+ */
+function renderInsetCard(
+  section: EmailSection,
+  inner: string,
+  classes: SectionClasses,
+  s: EmailDocument["settings"],
+  tail: string,
+): string {
+  const image = section.backgroundImage;
+  const color = section.backgroundColor ?? s.contentColor;
+  const border = section.border
+    ? `border:${section.border.width}px ${section.border.style} ${section.border.color};`
+    : "";
+  const shadow = section.shadow ? `box-shadow:${getEmailContainerShadow(s)};` : "";
+  const imageAttrs = image ? ` background="${escapeAttribute(image.src)}" bgcolor="${color}"` : "";
+  return `<tr><td${classAttr(classes.row)} align="center" style="padding:0 12px;${hiddenStyle(section)}">
+<!--[if mso]><table role="presentation" align="center" width="${s.maxWidth}" cellspacing="0" cellpadding="0" border="0" style="width:${s.maxWidth}px;"><tr><td><![endif]-->
+<table${classAttr(classes.card)} role="presentation" width="100%" bgcolor="${color}" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:${s.maxWidth}px;background:${color};border-radius:${section.radius}px;overflow:hidden;${border}${shadow}">
+<tr><td${classAttr(classes.inner)} valign="top"${imageAttrs} style="padding:${sidesCss(section.padding)};${image ? backgroundCss(color, image) : ""}">
+${vmlOpen(image, color, `width:${s.maxWidth}px;`)}${inner}${vmlClose(image)}
+</td></tr>${tail}
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr>`;
+}
+
+/**
+ * Drop the indentation between tags. The section layout only: the classic
+ * frame stays byte for byte as it was. Newlines are kept, so text that
+ * relied on whitespace between inline tags still has it; <pre> blocks and
+ * raw HTML blocks (set aside in `rawHtml`) are left exactly as written.
+ */
+function collapseWhitespace(html: string): string {
+  return html
+    .split(/(<pre[\s\S]*?<\/pre>)/i)
+    .map((part, i) => (i % 2 ? part : part.replace(/>\s*\n\s*</g, ">\n<").replace(/\n{2,}/g, "\n")))
+    .join("");
+}
+
+const RAW_TOKEN = (i: number) => `\u0000ls-raw-${i}\u0000`;
+
+function restoreRawHtml(html: string, rawHtml: string[]): string {
+  return rawHtml.reduce((out, raw, i) => out.replace(RAW_TOKEN(i), () => raw), html);
 }
 
 /**
@@ -347,7 +642,7 @@ function mobileRules(document: RenderDoc): string {
 
 /** Width inside the content table's side padding, in pixels. */
 function contentWidth(document: RenderDoc): number {
-  return Math.max(1, document.settings.maxWidth - document.settings.padding * 2);
+  return Math.max(1, (document.frameWidth ?? document.settings.maxWidth) - document.settings.padding * 2);
 }
 
 /** href="…" with a leading space, or nothing when there is no link. */
@@ -454,7 +749,8 @@ function renderBlockInner(block: EmailBlock, document: RenderDoc): string {
       // align="center" for table-based ones). The width attribute is scaled
       // to the block's percentage so Outlook doesn't stretch partial-width
       // images to the full column.
-      const img = `<img src="${escapeAttribute(block.src)}" width="${Math.round((document.settings.maxWidth * block.width) / 100)}" alt="${escapeAttribute(block.alt)}" style="display:block;margin:0 auto;width:${block.width}%;max-width:${document.settings.maxWidth}px;height:auto;border:0;">`;
+      const frame = document.frameWidth ?? document.settings.maxWidth;
+      const img = `<img src="${escapeAttribute(block.src)}" width="${Math.round((frame * block.width) / 100)}" alt="${escapeAttribute(block.alt)}" style="display:block;margin:0 auto;width:${block.width}%;max-width:${frame}px;height:auto;border:0;">`;
       const content = block.href
         ? `<a href="${escapeAttribute(block.href)}" style="display:block;text-decoration:none;">${img}</a>`
         : img;
@@ -578,7 +874,7 @@ function renderTextBlock(block: TextBlock, document: RenderDoc) {
             <tr>
               <td align="${block.align}" style="padding:28px ${p}px 18px ${p}px;">
                 ${eyebrow}
-                <h1 style="margin:0 0 12px 0;color:${textColor};font-family:${headingFont(document)};${headingType}">${headingHtml}</h1>
+                <h1${document.roleClasses ? ' class="ls-t-h1"' : ""} style="margin:0 0 12px 0;color:${textColor};font-family:${headingFont(document)};${headingType}">${headingHtml}</h1>
                 <div style="margin:0;color:${textColor};font-family:${ff};${bodyType}">${bodyHtml}</div>
               </td>
             </tr>`;
@@ -615,10 +911,15 @@ function renderHeadingBlock(block: HeadingBlock, document: RenderDoc) {
     /<p(\s[^>]*)?>(?!<\/p>)/g,
     (_, attrs = "") => mergeStyle("p", `margin:0;${base}`, attrs),
   );
+  // A heading with its own size keeps it on phones too.
+  const role =
+    document.roleClasses && block.fontSize === undefined && block.level !== 3
+      ? ` class="ls-t-${HEADING_LEVEL_ROLE[block.level]}"`
+      : "";
   return `
             <tr>
               <td align="${block.align}" style="padding:24px ${p}px 12px ${p}px;">
-                <div style="margin:0;${base}">${text}</div>
+                <div${role} style="margin:0;${base}">${text}</div>
               </td>
             </tr>`;
 }
@@ -907,10 +1208,15 @@ function hasCardStyle(block: ArticleCardBlock): boolean {
 }
 
 function renderRawHtmlBlock(block: RawHtmlBlock, document: RenderDoc) {
+  // In the section layout the markup is set aside while whitespace is
+  // collapsed, then put back exactly as written.
+  const html = document.rawHtml
+    ? RAW_TOKEN(document.rawHtml.push(block.html) - 1)
+    : block.html;
   return `
             <tr>
               <td style="padding:24px ${document.settings.padding}px;color:${block.textColor ?? document.settings.textColor};font-family:${document.settings.fontFamily};${textType(document, "body", "font-size:16px;line-height:1.6;")}">
-                ${block.html}
+                ${html}
               </td>
             </tr>`;
 }

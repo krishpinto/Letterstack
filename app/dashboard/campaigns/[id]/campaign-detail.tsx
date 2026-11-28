@@ -75,6 +75,7 @@ import {
   GMAIL_CLIP_BYTES,
   GMAIL_CLIP_MESSAGE,
   formatKb,
+  estimateSentBytes,
   gmailClipRisk,
 } from "@/lib/email/size";
 import { ApiError, errorMessage, fetchJson } from "@/lib/fetch-json";
@@ -523,8 +524,9 @@ export function CampaignDetail({
   // ─── Derived state ──────────────────────────────────────────────────────────
 
   const hasDoc = Boolean(campaign.document);
+  // About what Gmail receives once click tracking has rewritten the links.
   const htmlBytes = useMemo(
-    () => new TextEncoder().encode(campaign.htmlSnapshot).length,
+    () => estimateSentBytes(campaign.htmlSnapshot),
     [campaign.htmlSnapshot],
   );
   const clipRisk = gmailClipRisk(htmlBytes);
@@ -1153,8 +1155,8 @@ export function CampaignDetail({
           <AlertTitle>{GMAIL_CLIP_MESSAGE}</AlertTitle>
           <AlertDescription>
             {clipRisk === "over"
-              ? `This email is ${formatKb(htmlBytes)}, which is over Gmail's clipping limit of about ${formatKb(GMAIL_CLIP_BYTES)}.`
-              : `This email is ${formatKb(htmlBytes)}, close to Gmail's clipping limit of about ${formatKb(GMAIL_CLIP_BYTES)}, and link tracking adds more when it sends.`}{" "}
+              ? `With link tracking this email is about ${formatKb(htmlBytes)}, at or over Gmail's clipping limit of about ${formatKb(GMAIL_CLIP_BYTES)}.`
+              : `With link tracking this email is about ${formatKb(htmlBytes)}, close to Gmail's clipping limit of about ${formatKb(GMAIL_CLIP_BYTES)}.`}{" "}
             Content near the end, including the unsubscribe link, may be hidden.
           </AlertDescription>
         </Alert>

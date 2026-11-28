@@ -1191,3 +1191,27 @@ function legacyColumnToBlocks(column: Record<string, unknown>): EmailBlock[] {
   }
   return blocks;
 }
+
+/**
+ * The legacy section as an ordinary section that looks the same: an inset
+ * card with the theme's radius and shadow and no padding of its own. What
+ * "Customise" does, before the first section-level change.
+ */
+export function customiseLegacySection(document: EmailDocument): EmailDocument {
+  return {
+    ...document,
+    sections: document.sections.map((section) => {
+      if (!section.legacy) return section;
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { legacy, ...rest } = section;
+      return {
+        ...rest,
+        layout: "inset",
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        radius: document.settings.radius,
+        shadow: document.settings.shadowEnabled,
+        backgroundColor: undefined,
+      };
+    }),
+  };
+}
