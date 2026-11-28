@@ -144,3 +144,35 @@ describe("fonts", () => {
     expect((clean.blocks[0] as { fontFamily?: string }).fontFamily).toBeUndefined();
   });
 });
+
+describe("two-tone headlines", () => {
+  const TWO_TONE = '<p>Spring <span style="color: rgb(224, 92, 58);">season</span> opens</p>';
+
+  it.each([
+    ["heading", block("heading", { text: TWO_TONE, level: 0 })],
+    ["text section", block("text", { heading: TWO_TONE })],
+    ["article card", block("articleCard", { headline: TWO_TONE })],
+  ])("keeps a coloured word in a %s headline", (_name, b) => {
+    const { html } = compileEmailDocument(doc([b], { typeScale: EDITORIAL_TYPE_SCALE }));
+    const span = [...parse(html).querySelectorAll<HTMLElement>("span")].find(
+      (el) => el.textContent === "season",
+    );
+    expect(span?.style.color).toBe("rgb(224, 92, 58)");
+    // The rest of the headline keeps the block colour.
+    expect(span?.parentElement?.textContent).toContain("Spring");
+  });
+
+  it("keeps a coloured word in a column heading", () => {
+    const columns = block("columns") as Extract<EmailBlock, { type: "columns" }>;
+    columns.columns[0].heading = TWO_TONE;
+    const { html } = compileEmailDocument(doc([columns]));
+    expect(html).toContain('<span style="color: rgb(224, 92, 58);">season</span>');
+  });
+
+  it("keeps a coloured word in a multi-line heading", () => {
+    const { html } = compileEmailDocument(
+      doc([block("heading", { text: `<p>Line one</p>${TWO_TONE}` })]),
+    );
+    expect(html).toContain('<span style="color: rgb(224, 92, 58);">season</span>');
+  });
+});

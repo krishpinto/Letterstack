@@ -766,14 +766,22 @@ function ColumnsBlockFields({
               <Input
                 value={plainFromHtml(column.heading)}
                 placeholder="Column headline"
+                disabled={hasInlineFormatting(column.heading)}
                 onChange={(e) => setColumn(column.id, { heading: htmlFromPlain(e.target.value) })}
               />
               <Textarea
                 rows={3}
                 value={plainFromHtml(column.body)}
                 placeholder="Column description"
+                disabled={hasInlineFormatting(column.body)}
                 onChange={(e) => setColumn(column.id, { body: htmlFromPlain(e.target.value) })}
               />
+              {(hasInlineFormatting(column.heading) || hasInlineFormatting(column.body)) && (
+                <FieldDescription>
+                  Formatted text (colours, bold, links) is edited on the canvas, so
+                  plain-text edits here can&apos;t strip it.
+                </FieldDescription>
+              )}
             </div>
 
             <Field>
@@ -830,6 +838,11 @@ function ColumnsBlockFields({
       </FieldGroup>
     </>
   );
+}
+
+/** True when rich text carries inline formatting a plain field would lose. */
+function hasInlineFormatting(html: string) {
+  return /<(span|strong|em|b|i|u|s|a|mark|code)\b/i.test(html);
 }
 
 function plainFromHtml(html: string) {
