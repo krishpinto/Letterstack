@@ -1170,8 +1170,8 @@ export function CampaignDetail({
           <CalendarClockIcon data-icon="inline-start" />
           <AlertTitle>Paused by Gmail&apos;s sending limit</AlertTitle>
           <AlertDescription>
-            {campaign.mailbox?.email ?? "This Gmail account"} reached Gmail&apos;s own
-            limit for now.{" "}
+            {campaign.mailbox?.email ?? "This Gmail account"}{" "}
+            reached Gmail&apos;s own limit for now.{" "}
             {campaign.holdUntil
               ? <>Sending carries on by itself at <span className="font-medium text-foreground">{formatWithTimeZone(campaign.holdUntil)}</span>. </>
               : "Sending carries on by itself once Gmail allows it. "}
@@ -1187,7 +1187,9 @@ export function CampaignDetail({
           <CardContent className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-3 text-sm">
               <span className="font-medium">
-                {stalled
+                {campaign.holdReason
+                  ? `Paused at ${progressDone.toLocaleString()}/${progressTotal.toLocaleString()}`
+                  : stalled
                   ? `No progress at ${progressDone.toLocaleString()}/${progressTotal.toLocaleString()}`
                   : `Sending… ${progressDone.toLocaleString()}/${progressTotal.toLocaleString()}`}
               </span>
