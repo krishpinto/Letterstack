@@ -20,14 +20,6 @@ import { SaveBar } from "@/components/settings/save-bar";
  * addresses this workspace is actually allowed to send from, because "which
  * From addresses can I use" is the question this page gets opened for and the
  * answer previously lived only in a dropdown inside the campaign editor.
- *
- * One thing deliberately absent: the branded sending subdomain
- * (newsletter@<slug>.letterstack.site). lib/send/sender-identity.ts and
- * /api/account/sending still implement it, but mail from a subdomain fails
- * DMARC alignment against the parent domain's policy and Gmail drops it
- * outright. Offering it here would be offering a way to make sends silently
- * disappear. It needs per-subdomain DKIM plus an SPF record before it is a
- * feature again, and until then the honest surface is no surface.
  */
 
 export type SendingMailbox = {
