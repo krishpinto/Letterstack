@@ -28,6 +28,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { SocialLinksField } from "./social-links-field";
 import {
   Tooltip,
@@ -37,7 +38,9 @@ import {
 import { HtmlCodeField } from "./html-code-field";
 import { OptionToggle, SliderField } from "./inspector-controls";
 import {
-  createColumn,
+  applyColumnRatio,
+  columnRatioLabel,
+  COLUMN_RATIOS,
   updateBlock,
   type ArticleCardBlock,
   type ArticleCtaStyle,
@@ -717,18 +720,9 @@ function ColumnsBlockFields({
   const set = (patch: Partial<ColumnsBlock>) =>
     onChange((b) => ({ ...b, ...patch }) as ColumnsBlock);
 
-  const setColumnCount = (count: number) =>
-    onChange((b) => {
-      if (b.type !== "columns") return b;
-      const cur = b.columns;
-      let next;
-      if (count > cur.length) {
-        next = [...cur, ...Array.from({ length: count - cur.length }, () => createColumn())];
-      } else {
-        next = cur.slice(0, count);
-      }
-      return { ...b, columns: next.map((c) => ({ ...c, width: 1 })) } as ColumnsBlock;
-    });
+  const setRatio = (widths: number[]) =>
+    onChange((b) => (b.type === "columns" ? applyColumnRatio(b, widths) : b));
+  const activeRatio = columnRatioLabel(block);
 
   const setColumn = (
     columnId: string,
@@ -747,14 +741,44 @@ function ColumnsBlockFields({
   return (
     <>
       <Field>
-        <FieldLabel>Number of columns</FieldLabel>
-        <OptionToggle
-          ariaLabel="Number of columns"
-          value={String(block.columns.length)}
-          onChange={(v) => setColumnCount(Number(v))}
-          options={[2, 3, 4].map((n) => ({ value: String(n), label: String(n) }))}
-        />
-        <FieldDescription>Preset email columns. Inner block dropping is disabled.</FieldDescription>
+        <FieldLabel>Layout</FieldLabel>
+        <div role="radiogroup" aria-label="Column layout" className="grid grid-cols-4 gap-1.5">
+          {COLUMN_RATIOS.map((ratio) => {
+            const active = activeRatio === ratio.label;
+            return (
+              <button
+                key={ratio.label}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                title={`Columns ${ratio.label}`}
+                onClick={() => setRatio(ratio.widths)}
+                className={cn(
+                  "flex flex-col items-center gap-1 rounded-lg border p-1.5 transition-colors",
+                  active
+                    ? "border-primary bg-primary/10 text-foreground"
+                    : "border-border text-muted-foreground hover:bg-muted/50",
+                )}
+              >
+                <span className="flex h-4 w-full gap-0.5">
+                  {ratio.widths.map((w, i) => (
+                    <span
+                      key={i}
+                      className={cn("rounded-[3px]", active ? "bg-primary/70" : "bg-muted-foreground/35")}
+                      style={{ flexGrow: w, flexBasis: 0 }}
+                    />
+                  ))}
+                </span>
+                <span className="text-[10px] font-medium tabular-nums">{ratio.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <FieldDescription>
+          {activeRatio
+            ? "Widths hold on desktop. On phones the columns stack, or keep these proportions in a row."
+            : "Custom widths. Pick a layout to reset them."}
+        </FieldDescription>
       </Field>
 
       <Field>

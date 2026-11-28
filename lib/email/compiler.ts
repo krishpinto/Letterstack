@@ -71,7 +71,7 @@ export function compileEmailDocument(input: EmailDocument): CompiledEmail {
       @media only screen and (max-width:480px) {
         .ls-col { display:block !important; width:100% !important; box-sizing:border-box; }
         .ls-gap { display:none !important; }
-        .ls-col.ls-row { display:table-cell !important; width:auto !important; }
+        .ls-col.ls-row { display:table-cell !important; width:auto !important; }${mobileRules(document)}
       }
     </style>
   </head>
@@ -217,6 +217,42 @@ function withNormalizedUrls(document: EmailDocument): EmailDocument {
     }
   });
   return { ...document, blocks };
+}
+
+/** A column's share of its row, as a percentage with one decimal. */
+function columnPercent(block: ColumnsBlock, column: ColumnsBlock["columns"][number]): number {
+  const total = block.columns.reduce((sum, c) => sum + (c.width || 1), 0) || 1;
+  return Math.round(((column.width || 1) / total) * 1000) / 10;
+}
+
+function hasUnequalWidths(block: ColumnsBlock): boolean {
+  return block.columns.some((c) => (c.width || 1) !== (block.columns[0]?.width || 1));
+}
+
+/** Class that pins a "stay in a row" column to its share on phones. */
+function rowWidthClass(percent: number): string {
+  return `ls-w${String(percent).replace(".", "-")}`;
+}
+
+/**
+ * Extra rules for the mobile media query, only for features the email uses —
+ * a document without them gets the media query it always had.
+ *
+ * Columns that stay in a row on phones normally go to width:auto, which
+ * throws their ratio away; a row with unequal widths pins each cell to its
+ * share instead.
+ */
+function mobileRules(document: EmailDocument): string {
+  const rules = new Set<string>();
+  for (const block of document.blocks) {
+    if (block.type === "columns" && block.mobile === "row" && hasUnequalWidths(block)) {
+      for (const column of block.columns) {
+        const percent = columnPercent(block, column);
+        rules.add(`.ls-col.ls-row.${rowWidthClass(percent)} { width:${percent}% !important; }`);
+      }
+    }
+  }
+  return [...rules].map((rule) => `\n        ${rule}`).join("");
 }
 
 /** Width inside the content table's side padding, in pixels. */
@@ -590,8 +626,13 @@ function renderColumnsBlock(block: ColumnsBlock, document: EmailDocument): strin
   const radius = block.borderRadius ? `border-radius:${block.borderRadius}px;` : "";
   const bg = block.columnBackgroundColor ? `background:${block.columnBackgroundColor};` : "";
 
-  // On mobile, columns stack to full width unless the block opts to stay in a row.
-  const colClass = block.mobile === "row" ? "ls-col ls-row" : "ls-col";
+  // On mobile, columns stack to full width unless the block opts to stay in a
+  // row; a row with unequal widths keeps them (see mobileRules).
+  const pinWidths = block.mobile === "row" && hasUnequalWidths(block);
+  const colClassFor = (column: ColumnsBlock["columns"][number]) =>
+    block.mobile === "row"
+      ? `ls-col ls-row${pinWidths ? ` ${rowWidthClass(columnPercent(block, column))}` : ""}`
+      : "ls-col";
   const ff = document.settings.fontFamily;
   // The block's own text colour, as the canvas shows it.
   const textColor = block.textColor ?? document.settings.textColor;
@@ -646,7 +687,7 @@ function renderColumnsBlock(block: ColumnsBlock, document: EmailDocument): strin
                         <div style="margin:0 0 ${cta ? "12px" : "0"} 0;color:${textColor};font-family:${ff};${columnBodyType}">${bodyHtml}</div>
                         ${cta}`;
       return `
-                    <td class="${colClass}"${reverse ? ' dir="ltr"' : ""} valign="${valign}" width="${widthPct}%" style="width:${widthPct}%;vertical-align:${valign};padding:${block.cellPadding}px;${bg}${border}${radius}box-sizing:border-box;">
+                    <td class="${colClassFor(column)}"${reverse ? ' dir="ltr"' : ""} valign="${valign}" width="${widthPct}%" style="width:${widthPct}%;vertical-align:${valign};padding:${block.cellPadding}px;${bg}${border}${radius}box-sizing:border-box;">
                       ${inner}
                     </td>`;
     })

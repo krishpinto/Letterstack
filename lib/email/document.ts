@@ -654,6 +654,41 @@ export function insertBlockAtIndex(
   });
 }
 
+/** The column ratios the inspector offers. Widths are relative weights. */
+export const COLUMN_RATIOS: { label: string; widths: number[] }[] = [
+  { label: "1:1", widths: [1, 1] },
+  { label: "1:2", widths: [1, 2] },
+  { label: "2:1", widths: [2, 1] },
+  { label: "1:1:1", widths: [1, 1, 1] },
+  { label: "1:2:1", widths: [1, 2, 1] },
+  { label: "2:1:1", widths: [2, 1, 1] },
+  { label: "1:1:2", widths: [1, 1, 2] },
+  { label: "1:1:1:1", widths: [1, 1, 1, 1] },
+];
+
+/** The COLUMN_RATIOS label a block's widths match, or null for any other. */
+export function columnRatioLabel(block: ColumnsBlock): string | null {
+  const widths = block.columns.map((c) => c.width || 1);
+  const min = Math.min(...widths);
+  const normalized = widths.map((w) => Math.round((w / min) * 100) / 100);
+  const match = COLUMN_RATIOS.find(
+    (ratio) =>
+      ratio.widths.length === normalized.length &&
+      ratio.widths.every((w, i) => w === normalized[i]),
+  );
+  return match?.label ?? null;
+}
+
+/**
+ * Give a columns block these relative widths: cells are added (from the
+ * factory default) or removed from the end as needed, and existing cells keep
+ * their content.
+ */
+export function applyColumnRatio(block: ColumnsBlock, widths: number[]): ColumnsBlock {
+  const columns = widths.map((width, i) => ({ ...(block.columns[i] ?? createColumn()), width }));
+  return { ...block, columns };
+}
+
 /** Grow/shrink a columns block to `count` cells, preserving existing content. */
 export function setColumnCount(
   document: EmailDocument,

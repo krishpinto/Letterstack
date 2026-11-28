@@ -5,6 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { compileEmailDocument } from "./compiler";
 import {
+  applyColumnRatio,
+  columnRatioLabel,
   createBlock,
   createDocument,
   type EmailBlock,
@@ -299,5 +301,44 @@ describe("designed buttons", () => {
       doc([block("button", { shape: "blob" as never, buttonColor: "url(x)", icon: "star" as never })]),
     );
     expect(clean.blocks[0]).toMatchObject({ shape: undefined, buttonColor: undefined, icon: undefined });
+  });
+});
+
+describe("unequal columns", () => {
+  type Columns = Extract<EmailBlock, { type: "columns" }>;
+  const columns = (patch: Partial<Columns> = {}) => block("columns", patch) as Columns;
+
+  it("applies a ratio, keeping existing cell content", () => {
+    const start = columns();
+    start.columns[0].heading = "<p>Kept</p>";
+    const next = applyColumnRatio(start, [1, 2, 1]);
+    expect(next.columns.map((c) => c.width)).toEqual([1, 2, 1]);
+    expect(next.columns[0].heading).toBe("<p>Kept</p>");
+    expect(next.columns[0].id).toBe(start.columns[0].id);
+    expect(columnRatioLabel(next)).toBe("1:2:1");
+    expect(columnRatioLabel(applyColumnRatio(next, [2, 1]))).toBe("2:1");
+  });
+
+  it("writes each column's share on desktop and stacks them on phones", () => {
+    const { html } = compileEmailDocument(doc([applyColumnRatio(columns(), [1, 2])]));
+    const cells = [...parse(html).querySelectorAll<HTMLElement>("td.ls-col")];
+    expect(cells.map((td) => td.getAttribute("width"))).toEqual(["33.3%", "66.7%"]);
+    // Stacking uses the media query every email already has.
+    expect(html).toContain(".ls-col { display:block !important; width:100% !important;");
+    expect(html).not.toContain(".ls-col.ls-row.ls-w");
+  });
+
+  it("keeps the ratio on phones when the row stays side by side", () => {
+    const { html } = compileEmailDocument(
+      doc([applyColumnRatio(columns({ mobile: "row" }), [1, 2])]),
+    );
+    expect(html).toContain(".ls-col.ls-row.ls-w33-3 { width:33.3% !important; }");
+    expect(html).toContain(".ls-col.ls-row.ls-w66-7 { width:66.7% !important; }");
+    expect(html).toContain('class="ls-col ls-row ls-w66-7"');
+  });
+
+  it("adds no rules for an equal row", () => {
+    const { html } = compileEmailDocument(doc([columns({ mobile: "row" })]));
+    expect(html).not.toContain("ls-w50");
   });
 });
