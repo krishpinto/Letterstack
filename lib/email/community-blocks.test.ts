@@ -174,3 +174,21 @@ describe("section layout", () => {
     expect(compileEmailDocument(classic([pair])).html).not.toContain("ls-bcell");
   });
 });
+
+describe("column labels", () => {
+  const cells = (eyebrowSize?: "label") => {
+    const columns = block("columns", eyebrowSize ? { eyebrowSize } : {});
+    if (columns.type !== "columns") throw new Error();
+    columns.columns = columns.columns.map((c) => ({ ...c, eyebrow: "When" }));
+    return compileEmailDocument(classic([columns])).html;
+  };
+
+  it("keeps the small label byte for byte, and offers a larger spaced one", () => {
+    expect(cells()).toContain("font-size:11px;font-weight:700;letter-spacing:0;text-transform:uppercase;");
+    expect(cells("label")).toContain("font-size:13px;font-weight:700;letter-spacing:1px;text-transform:uppercase;");
+  });
+
+  it("drops an unknown size", () => {
+    expect(sanitizeBlock({ ...createBlock("columns"), eyebrowSize: "huge" })).toMatchObject({ eyebrowSize: undefined });
+  });
+});

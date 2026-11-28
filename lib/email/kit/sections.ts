@@ -402,6 +402,7 @@ export function eventDetails(k: Kit, c: EventDetails): EmailSection {
       padding: 20,
       color: t.text,
       border: k.look.id === "classic" ? t.line : undefined,
+      eyebrowSize: "label",
     }),
   );
   if (c.extra) blocks.push(paragraph(paras(c.extra), { color: t.text, pt: 0 }));

@@ -1219,8 +1219,13 @@ function renderColumnsBlock(block: ColumnsBlock, document: RenderDoc): string {
           ? `<img src="${escapeAttribute(column.imageSrc)}" alt="${escapeAttribute(column.imageAlt)}" width="${imageWidth}" style="display:block;width:100%;height:auto;border:0;border-radius:${Math.max(4, block.borderRadius)}px;margin:0 0 14px 0;">`
           : `<div style="height:132px;border-radius:${Math.max(4, block.borderRadius)}px;background:#e8e8e8;color:#888;font-family:${ff};font-size:18px;font-weight:700;line-height:132px;text-align:center;margin:0 0 14px 0;">Image</div>`
         : "";
+      // The small label keeps its exact declarations, so older emails compile unchanged.
+      const eyebrowType =
+        block.eyebrowSize === "label"
+          ? "font-size:13px;font-weight:700;letter-spacing:1px;"
+          : "font-size:11px;font-weight:700;letter-spacing:0;";
       const eyebrow = column.eyebrow
-        ? `<p style="margin:0 0 6px 0;color:${document.settings.accentColor};font-family:${ff};font-size:11px;font-weight:700;letter-spacing:0;text-transform:uppercase;">${escapeHtml(column.eyebrow)}</p>`
+        ? `<p style="margin:0 0 6px 0;color:${document.settings.accentColor};font-family:${ff};${eyebrowType}text-transform:uppercase;">${escapeHtml(column.eyebrow)}</p>`
         : "";
       const bodyHtml = styleBodyHtml(column.body, textColor, ff, columnBodyType, document.settings.typeScale, document.settings.headingFontFamily, document.richLinkColor);
       const cta =

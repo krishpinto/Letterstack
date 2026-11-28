@@ -250,6 +250,11 @@ export type ColumnsBlock = BaseBlock<"columns"> & {
   valign: ColumnVAlign;
   mobile: ColumnMobile;
   cellPadding: number;
+  /**
+   * The cells' small labels above the heading. "small" (or unset): 11px, as
+   * always. "label": 13px with spaced capitals, easier to read.
+   */
+  eyebrowSize?: "small" | "label";
 };
 
 export type ColumnContent = {

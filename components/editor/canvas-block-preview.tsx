@@ -653,7 +653,13 @@ export function CanvasBlockPreview({
                   )
                 ) : null}
                 {column.eyebrow ? (
-                  <p className="mb-1 text-[11px] font-bold uppercase tracking-wider" style={{ color: s.accentColor }}>
+                  <p
+                    className={cn(
+                      "mb-1 font-bold uppercase",
+                      block.eyebrowSize === "label" ? "text-[13px] tracking-[1px]" : "text-[11px] tracking-wider",
+                    )}
+                    style={{ color: s.accentColor }}
+                  >
                     {column.eyebrow}
                   </p>
                 ) : null}

@@ -501,6 +501,7 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
         valign: oneOf(block.valign, ["top", "middle", "bottom"] as const, "top"),
         mobile: oneOf(block.mobile, ["stack", "stack-reverse", "row"] as const, "stack"),
         cellPadding: safeNumber(block.cellPadding, 12, 0, 100),
+        eyebrowSize: optionalOneOf(block.eyebrowSize, ["small", "label"] as const),
       };
     case "articleCard":
       return {
