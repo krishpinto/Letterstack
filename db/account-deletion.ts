@@ -47,6 +47,9 @@ export const DELETED_WITH_ACCOUNT = [
   "notification_preferences.user_id",
   // A personal Gmail credential; campaigns.mailbox_id is SET NULL.
   "connected_mailboxes.user_id",
+  // A "Connect your Gmail" link this person made. Mailboxes it already
+  // connected are theirs, and go with connected_mailboxes.user_id above.
+  "mailbox_invites.created_by",
   "ai_budgets.user_id",
   // Per-user token accounting. The workspace loses this member's usage
   // history, which only fed per-user limits.
