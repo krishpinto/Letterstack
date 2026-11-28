@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { revokeMailboxInvite } from "@/db/mailbox-invites";
-import { currentOrganizationId } from "@/lib/auth-helpers";
+import { currentOrganizationId, currentUserId } from "@/lib/auth-helpers";
 import { requireManager } from "@/lib/organizations/require-owner";
 
 export const runtime = "nodejs";
@@ -8,6 +8,9 @@ export const runtime = "nodejs";
 /** Cancel an unused invite link. A used one has nothing left to cancel. */
 export async function DELETE(_request: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
+  if (!(await currentUserId())) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
   const organizationId = await currentOrganizationId();
   if (!organizationId) {
     return NextResponse.json({ ok: false, error: "Organization required" }, { status: 428 });
