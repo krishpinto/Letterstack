@@ -31,6 +31,10 @@ vi.mock("@/db/connected-mailboxes", () => ({
 }));
 vi.mock("@/lib/admin-notify", () => ({ notifyAdminsOfCampaignSend: vi.fn() }));
 vi.mock("@/db/sending-domains", () => ({ listVerifiedSendingDomains: vi.fn() }));
+vi.mock("@/db/shared-sender", () => ({
+  getSharedSender: vi.fn(async () => null),
+  replyToForSend: vi.fn(async (_org: string, _from: string, replyTo: string | null) => replyTo ?? undefined),
+}));
 vi.mock("@/lib/notifications/campaign-notifications", () => ({ notifyCampaignFailed: vi.fn() }));
 vi.mock("./send-campaign", () => ({ publishSesBatches: vi.fn() }));
 vi.mock("./gmail-campaign", () => ({ publishGmailRun: vi.fn() }));

@@ -235,6 +235,7 @@ export function CampaignDetail({
   );
   const [savingSection, setSavingSection] = useState<SectionKey | null>(null);
   const [sharedFromEmail, setSharedFromEmail] = useState("");
+  const [sharedFromIsOwn, setSharedFromIsOwn] = useState(false);
   const [senderDomains, setSenderDomains] = useState<
     { domain: string; readyToSend: boolean }[]
   >([]);
@@ -356,22 +357,30 @@ export function CampaignDetail({
   useEffect(() => {
     Promise.allSettled([
       fetchJson<{
-        sharedFromEmail?: string;
         domains?: { domain: string; readyToSend: boolean }[];
       }>("/api/domains"),
       fetchJson<{ mailboxes?: { id: string; email: string; status: string }[] }>(
         "/api/senders/gmail/mailboxes",
       ),
+      // Separate from /api/domains, which fails as a whole when one SES
+      // lookup does; the shared address needs no SES lookup.
+      fetchJson<{ address?: string; ownAddress?: string | null }>(
+        "/api/sending/shared-address",
+      ),
     ])
-      .then(([domainsResult, mailboxesResult]) => {
+      .then(([domainsResult, mailboxesResult, sharedResult]) => {
         const current = initialRef.current.fromEmail;
         const at = current.lastIndexOf("@");
 
         let list: { domain: string; readyToSend: boolean }[] = [];
         if (domainsResult.status === "fulfilled") {
-          setSharedFromEmail(domainsResult.value.sharedFromEmail ?? "");
           list = domainsResult.value.domains ?? [];
           setSenderDomains(list);
+        }
+
+        if (sharedResult.status === "fulfilled") {
+          setSharedFromEmail(sharedResult.value.address ?? "");
+          setSharedFromIsOwn(Boolean(sharedResult.value.ownAddress));
         }
 
         let mailboxList: { id: string; email: string; status: string }[] = [];
@@ -382,7 +391,7 @@ export function CampaignDetail({
           setMailboxes(mailboxList);
         }
 
-        const failed = [domainsResult, mailboxesResult].find(
+        const failed = [domainsResult, mailboxesResult, sharedResult].find(
           (result) => result.status === "rejected",
         );
         setSendersError(
@@ -1523,7 +1532,9 @@ export function CampaignDetail({
                                 {sharedFromEmail}
                               </span>
                               <span className="block text-xs text-muted-foreground">
-                                Shared LetterStack address. Works right away.
+                                {sharedFromIsOwn
+                                  ? "Your LetterStack address. Works right away."
+                                  : "Shared LetterStack address. Works right away."}
                               </span>
                             </span>
                           </label>
@@ -1644,8 +1655,9 @@ export function CampaignDetail({
                         placeholder="you@example.com"
                       />
                       <FieldDescription>
-                        Where replies land, if different from the sending
-                        address above.
+                        {senderSource === "shared"
+                          ? "Nobody reads mail at the LetterStack address, so left empty, replies go to your workspace's default Reply-To or the owner's email."
+                          : "Where replies land, if different from the sending address above."}
                       </FieldDescription>
                     </Field>
                     <SaveCancel

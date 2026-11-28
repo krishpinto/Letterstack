@@ -11,23 +11,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { SaveBar } from "@/components/settings/save-bar";
+import { SharedAddressField } from "@/components/sending/shared-address-field";
 
 /**
  * Settings → Sending.
  *
- * Two halves. The top half is editable: the From name and reply-to a new
+ * Three parts. At the top, the workspace's own address on the shared
+ * domain (kripsy@letterstack.site) for workspaces without a domain. Then
+ * the editable half: the From name and reply-to a new
  * campaign starts with. The bottom half is a read-only inventory of the
  * addresses this workspace is actually allowed to send from, because "which
  * From addresses can I use" is the question this page gets opened for and the
  * answer previously lived only in a dropdown inside the campaign editor.
- *
- * One thing deliberately absent: the branded sending subdomain
- * (newsletter@<slug>.letterstack.site). lib/send/sender-identity.ts and
- * /api/account/sending still implement it, but mail from a subdomain fails
- * DMARC alignment against the parent domain's policy and Gmail drops it
- * outright. Offering it here would be offering a way to make sends silently
- * disappear. It needs per-subdomain DKIM plus an SPF record before it is a
- * feature again, and until then the honest surface is no surface.
  */
 
 export type SendingMailbox = {
@@ -47,6 +42,7 @@ export function SendingPanel({
   organizationName,
   initialDefaults,
   sharedFromEmail,
+  sharedFromIsOwn,
   verifiedDomains,
   unverifiedDomains,
   mailboxes,
@@ -57,6 +53,7 @@ export function SendingPanel({
   organizationName: string;
   initialDefaults: SendingDefaults;
   sharedFromEmail: string;
+  sharedFromIsOwn: boolean;
   verifiedDomains: string[];
   unverifiedDomains: string[];
   mailboxes: SendingMailbox[];
@@ -116,6 +113,19 @@ export function SendingPanel({
       <div className="flex max-w-lg flex-col gap-8">
         <div className="flex flex-col gap-4">
           <div>
+            <h3 className="text-sm font-semibold">Your LetterStack address</h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              No domain of your own? Send as your workspace&apos;s name on
+              LetterStack instead of the address every workspace shares.
+            </p>
+          </div>
+          <SharedAddressField onChange={() => router.refresh()} />
+        </div>
+
+        <Separator />
+
+        <div className="flex flex-col gap-4">
+          <div>
             <h3 className="text-sm font-semibold">Sender defaults</h3>
             <p className="mt-0.5 text-xs text-muted-foreground">
               What a new campaign starts with. Every campaign can still override
@@ -152,7 +162,9 @@ export function SendingPanel({
               />
               <p className="text-xs text-muted-foreground">
                 Where replies land. This can be any inbox you actually read — it
-                does not have to be on a domain you have verified here.
+                does not have to be on a domain you have verified here. Left
+                empty, replies to mail from your LetterStack address go to the
+                workspace owner&apos;s email.
               </p>
             </div>
           </div>
@@ -180,7 +192,11 @@ export function SendingPanel({
               <ChannelRow
                 icon={<MailIcon className="size-3.5 text-muted-foreground" />}
                 title={sharedFromEmail}
-                detail="Shared LetterStack address. Always available, no setup."
+                detail={
+                  sharedFromIsOwn
+                    ? "Your workspace's LetterStack address. No domain needed."
+                    : "Shared LetterStack address. Always available, no setup."
+                }
                 badge={<Badge variant="outline">Default</Badge>}
               />
             )}

@@ -18,10 +18,14 @@ export function normalizeSender(email: string): string {
   return email.trim().toLowerCase();
 }
 
-/** Whether a workspace with these verified domains may send as `email`. */
+/**
+ * Whether a workspace with these verified domains, and this address of its
+ * own on the shared domain (if it has claimed one), may send as `email`.
+ */
 export function isAllowedAutomationSender(
   email: string,
   verifiedDomains: string[],
+  sharedAddress: string | null = null,
 ): boolean {
   const normalized = normalizeSender(email);
   if (!normalized) return false;
@@ -29,7 +33,7 @@ export function isAllowedAutomationSender(
   // here so a mixed-case env value doesn't reject the shared address.
   const shared = normalizeSender(process.env.MAIL_FROM ?? "");
   if (shared && normalized === shared) return true;
-  return isAllowedFromEmail(normalized, verifiedDomains, []);
+  return isAllowedFromEmail(normalized, verifiedDomains, [], sharedAddress);
 }
 
 function sendEmailConfigs(flow: AutomationFlow): SendEmailConfig[] {
@@ -46,12 +50,15 @@ function sendEmailConfigs(flow: AutomationFlow): SendEmailConfig[] {
 export function disallowedSenders(
   flow: AutomationFlow,
   verifiedDomains: string[],
+  sharedAddress: string | null = null,
 ): string[] {
   const bad = new Set<string>();
   for (const config of sendEmailConfigs(flow)) {
     const from = typeof config?.fromEmail === "string" ? config.fromEmail : "";
     if (!normalizeSender(from)) continue;
-    if (!isAllowedAutomationSender(from, verifiedDomains)) bad.add(normalizeSender(from));
+    if (!isAllowedAutomationSender(from, verifiedDomains, sharedAddress)) {
+      bad.add(normalizeSender(from));
+    }
   }
   return [...bad];
 }
@@ -68,4 +75,33 @@ export function withNormalizedSenders(flow: AutomationFlow): AutomationFlow {
     }
   }
   return { ...flow, nodes };
+}
+
+/**
+ * A copy of the flow with every send step that used `from` sending as `to`
+ * instead, or null when no step used `from`. Used when a workspace claims or
+ * changes its shared-domain address, so its live automations keep sending.
+ */
+export function retargetFlowSender(
+  flow: AutomationFlow,
+  from: string,
+  to: string,
+): AutomationFlow | null {
+  const target = normalizeSender(from);
+  let changed = false;
+  const nodes: AutomationFlow["nodes"] = {};
+  for (const [id, node] of Object.entries(flow?.nodes ?? {})) {
+    const config = node.config as SendEmailConfig;
+    if (
+      node.type === "send_email" &&
+      typeof config?.fromEmail === "string" &&
+      normalizeSender(config.fromEmail) === target
+    ) {
+      nodes[id] = { ...node, config: { ...config, fromEmail: normalizeSender(to) } };
+      changed = true;
+    } else {
+      nodes[id] = node;
+    }
+  }
+  return changed ? { ...flow, nodes } : null;
 }

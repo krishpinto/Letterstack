@@ -16,6 +16,8 @@ import { campaignProgress } from "@/db/campaign-recipients";
 import { campaignEngagement } from "@/db/events";
 import { recipientsFor } from "@/db/notification-preferences";
 import { claimDeliverabilityAlert } from "@/db/campaigns";
+import { pauseSharedSenderForCampaign } from "@/db/shared-sender";
+import { shouldPauseSharedSender } from "@/lib/send/shared-sender";
 import { appBaseUrl } from "@/lib/send/qstash";
 import { sendEmail } from "@/lib/send/ses";
 import { renderNotificationEmail } from "./email-shell";
@@ -218,6 +220,17 @@ export async function maybeAlertDeliverability(campaignId: string): Promise<void
     const engagement = await campaignEngagement(campaignId);
     const bounceRate = engagement.bounced / total;
     const complaintRate = engagement.complained / total;
+
+    // Checked before the alert's once-per-campaign claim: the alert may have
+    // gone out at the lower warning rate before complaints reached this one.
+    if (shouldPauseSharedSender(engagement.complained, total)) {
+      if (await pauseSharedSenderForCampaign(campaignId)) {
+        console.warn(
+          `[deliverability] paused shared-domain sending after campaign ${campaignId}: ` +
+            `${engagement.complained} complaints of ${total}`,
+        );
+      }
+    }
 
     const overBounce = bounceRate >= BOUNCE_WARN_RATE;
     const overComplaint = complaintRate >= COMPLAINT_WARN_RATE;

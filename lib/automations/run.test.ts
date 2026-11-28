@@ -72,6 +72,16 @@ vi.mock("@/db/suppression", () => ({
   isSuppressedForOrganization: async () => false,
 }));
 vi.mock("@/db/organizations", () => ({ tryReserveSendQuota: mocks.reserve }));
+vi.mock("@/db/shared-sender", () => ({
+  getSharedSender: async () => ({
+    organizationName: "Acme",
+    ownAddress: null,
+    pausedAt: null,
+    defaultFromName: null,
+    defaultReplyTo: null,
+  }),
+  replyToForSend: async () => undefined,
+}));
 vi.mock("@/db/sending-domains", () => ({
   listVerifiedSendingDomains: async () => ["acme.com"],
 }));

@@ -41,6 +41,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { GmailMailboxCard } from "@/components/dashboard/gmail-mailbox-card";
+import { SharedAddressField } from "@/components/sending/shared-address-field";
 import { useCanManageWorkspace } from "@/components/protected-shell/workspace-role";
 import { errorMessage, fetchJson } from "@/lib/fetch-json";
 
@@ -87,10 +88,6 @@ export default function DomainsPage() {
   // The first load failed, so there is no list to show: the Add domain card
   // shows this with a retry instead of a spinner.
   const [loadError, setLoadError] = useState<string | null>(null);
-  // Loaded on its own so this card never waits on SES.
-  const [sharedAddress, setSharedAddress] = useState<
-    { status: "loading" } | { status: "ready"; email: string } | { status: "error" }
-  >({ status: "loading" });
   const [copied, setCopied] = useState<string | null>(null);
   // Connecting and disconnecting are owner/admin actions (the API answers 403
   // to members). Members still see status, records and re-check.
@@ -124,23 +121,9 @@ export default function DomainsPage() {
     }
   }, [applyResponse]);
 
-  const loadSharedAddress = useCallback(async () => {
-    setSharedAddress({ status: "loading" });
-    try {
-      const data = await fetchJson<{ sharedFromEmail: string }>(
-        "/api/domains/shared-address",
-        { signal: AbortSignal.timeout(LOAD_TIMEOUT_MS) },
-      );
-      setSharedAddress({ status: "ready", email: data.sharedFromEmail });
-    } catch {
-      setSharedAddress({ status: "error" });
-    }
-  }, []);
-
   useEffect(() => {
     void load();
-    void loadSharedAddress();
-  }, [load, loadSharedAddress]);
+  }, [load]);
 
   async function retryLoad() {
     setLoadError(null);
@@ -573,27 +556,10 @@ export default function DomainsPage() {
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <div className="rounded-xl border border-border bg-muted/30 p-4">
-                <div className="text-xs text-muted-foreground">
-                  Shared address
+                <div className="mb-1 text-xs text-muted-foreground">
+                  Your LetterStack address
                 </div>
-                <div className="mt-1 truncate text-sm font-medium">
-                  {sharedAddress.status === "loading" ? (
-                    "…"
-                  ) : sharedAddress.status === "error" ? (
-                    <span className="flex items-center gap-2 font-normal text-muted-foreground">
-                      Couldn&apos;t load.
-                      <button
-                        type="button"
-                        className="text-primary hover:underline"
-                        onClick={() => void loadSharedAddress()}
-                      >
-                        Try again
-                      </button>
-                    </span>
-                  ) : (
-                    sharedAddress.email || "Not configured"
-                  )}
-                </div>
+                <SharedAddressField variant="compact" />
               </div>
               {domains
                 .filter((entry) => entry.readyToSend)
