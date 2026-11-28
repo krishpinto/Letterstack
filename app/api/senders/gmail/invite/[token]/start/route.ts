@@ -25,9 +25,21 @@ export async function GET(_request: Request, ctx: { params: Promise<{ token: str
   // Same nonce cookie as the member flow: only the browser that opened the
   // link can finish it (see lib/send/gmail-state.ts).
   const nonce = newGmailNonce();
-  const response = NextResponse.redirect(
-    buildGmailConsentUrl({ inviteId: row.invite.id }, row.invite.organizationId, nonce),
-  );
+  let consentUrl: string;
+  try {
+    consentUrl = buildGmailConsentUrl({ inviteId: row.invite.id }, row.invite.organizationId, nonce);
+  } catch (err) {
+    // Our own configuration (the Gmail OAuth client). Not the client's to fix.
+    console.error("gmail invite start: cannot build the consent URL", err);
+    const done = new URL("/connect-gmail/done", appBaseUrl());
+    done.searchParams.set("status", "error");
+    done.searchParams.set(
+      "message",
+      "Connecting Gmail isn't available right now. Let the person who sent you this link know.",
+    );
+    return NextResponse.redirect(done);
+  }
+  const response = NextResponse.redirect(consentUrl);
   response.cookies.set(GMAIL_NONCE_COOKIE, nonce, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
