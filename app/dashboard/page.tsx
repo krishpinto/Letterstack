@@ -51,6 +51,11 @@ import {
   GettingStarted,
   type OnboardingStep,
 } from "@/components/dashboard/getting-started";
+import {
+  AreaChartArt,
+  ChartEmpty,
+  RadarChartArt,
+} from "@/components/dashboard/chart-empty";
 import { PageLoader } from "@/components/bar-spinner";
 import {
   EvilAreaChart,
@@ -156,11 +161,6 @@ const MAX_RADAR_POINTS = 6;
 // A radar needs at least a triangle to read as one; below this we show an
 // empty radar web instead of a broken single spoke.
 const MIN_RADAR_POINTS = 3;
-// Six zero-value spokes so the empty state still draws a proper hexagon web.
-const EMPTY_RADAR_DATA = Array.from({ length: 6 }, (_, i) => ({
-  campaign: `_${i}`,
-  openRate: 0,
-}));
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
@@ -200,6 +200,10 @@ export default function DashboardHome() {
     stats.audience === 0 &&
     services.campaignsTotal === 0 &&
     services.templatesTotal === 0;
+  // Nothing has gone out yet: the numbers that come from sending have nothing
+  // to report, so their cards say so instead of repeating "0".
+  const nothingSent = stats.delivered === 0;
+  const seriesEmpty = series.every((p) => p.delivered === 0 && p.opened === 0);
 
   // The onboarding guide. The required core path (audience → design → send) drives
   // the progress bar and is achievable on the shared domain; the optional group
@@ -356,27 +360,44 @@ export default function DashboardHome() {
         <StatFrameCard
           label="Emails delivered"
           value={stats.delivered.toLocaleString()}
-          subValue={`${stats.delivered7.toLocaleString()} this week`}
+          subValue={
+            nothingSent
+              ? "No emails sent yet"
+              : `${stats.delivered7.toLocaleString()} this week`
+          }
           trend={weekTrend(stats.delivered7, stats.deliveredPrev7)}
           icon={MailCheckIcon}
         />
+        {/* With nothing delivered there is no open rate, so not "0%". */}
         <StatFrameCard
           label="Open rate"
-          value={`${stats.openRate}%`}
-          subValue={`${stats.opensUnique.toLocaleString()} unique opens`}
+          value={nothingSent ? "—" : `${stats.openRate}%`}
+          subValue={
+            nothingSent
+              ? "Shows after your first send"
+              : `${stats.opensUnique.toLocaleString()} unique opens`
+          }
           icon={MailOpenIcon}
         />
         <StatFrameCard
           label="Audience"
           value={stats.audience.toLocaleString()}
-          subValue={`${stats.audienceNew7.toLocaleString()} new this week`}
+          subValue={
+            stats.audience === 0
+              ? "No contacts yet"
+              : `${stats.audienceNew7.toLocaleString()} new this week`
+          }
           trend={weekTrend(stats.audienceNew7, stats.audiencePrev7)}
           icon={UsersIcon}
         />
         <StatFrameCard
           label="Campaigns sent"
           value={stats.campaignsSent.toLocaleString()}
-          subValue={`${stats.campaignsSent7.toLocaleString()} this week`}
+          subValue={
+            stats.campaignsSent === 0
+              ? "None sent yet"
+              : `${stats.campaignsSent7.toLocaleString()} this week`
+          }
           trend={weekTrend(stats.campaignsSent7, stats.campaignsSentPrev7)}
           icon={SendIcon}
         />
@@ -395,28 +416,42 @@ export default function DashboardHome() {
             </p>
           </div>
           <div className="p-4 pt-2">
-            <EvilAreaChart
-              config={emailActivityConfig}
-              data={series}
-              className="h-56 w-full"
-              chartProps={{ margin: { left: -12, right: 8 } }}
-            >
-              <EvilAreaGrid strokeOpacity={0.35} />
-              <EvilAreaXAxis
-                dataKey="date"
-                minTickGap={28}
-                tickFormatter={(value: string) =>
-                  new Date(value).toLocaleDateString(undefined, {
-                    day: "numeric",
-                    month: "short",
-                  })
+            {seriesEmpty ? (
+              // Empty axes with no lines on them look broken, so an empty
+              // fortnight gets an empty state instead of a chart.
+              <ChartEmpty
+                art={<AreaChartArt />}
+                title={nothingSent ? "No email activity yet" : "A quiet two weeks"}
+                description={
+                  nothingSent
+                    ? "Send a campaign and its deliveries and opens are charted here, day by day."
+                    : "Nothing was delivered in the last 14 days. Your next send shows up here."
                 }
               />
-              <EvilAreaYAxis allowDecimals={false} width={40} />
-              <EvilAreaTooltip />
-              <EvilArea dataKey="delivered" />
-              <EvilArea dataKey="opened" />
-            </EvilAreaChart>
+            ) : (
+              <EvilAreaChart
+                config={emailActivityConfig}
+                data={series}
+                className="h-56 w-full"
+                chartProps={{ margin: { left: -12, right: 8 } }}
+              >
+                <EvilAreaGrid strokeOpacity={0.35} />
+                <EvilAreaXAxis
+                  dataKey="date"
+                  minTickGap={28}
+                  tickFormatter={(value: string) =>
+                    new Date(value).toLocaleDateString(undefined, {
+                      day: "numeric",
+                      month: "short",
+                    })
+                  }
+                />
+                <EvilAreaYAxis allowDecimals={false} width={40} />
+                <EvilAreaTooltip />
+                <EvilArea dataKey="delivered" />
+                <EvilArea dataKey="opened" />
+              </EvilAreaChart>
+            )}
           </div>
         </ChartCard>
 
@@ -451,27 +486,16 @@ export default function DashboardHome() {
                 </div>
               </div>
             ) : (
-              // Too few campaigns to form a radar — draw an empty web so the
-              // card still looks intentional, with a caption over it.
-              <div className="relative flex justify-center">
-                <div className="aspect-square h-56 opacity-50">
-                  <EvilRadarChart
-                    config={openRateRadarConfig}
-                    data={EMPTY_RADAR_DATA}
-                    className="h-full w-full"
-                    chartProps={{ outerRadius: "68%" }}
-                  >
-                    <EvilPolarGrid />
-                    <EvilPolarAngleAxis dataKey="campaign" tick={false} />
-                    <EvilPolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
-                  </EvilRadarChart>
-                </div>
-                <p className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-muted-foreground">
-                  {openRateRadar.length === 0
-                    ? "Send a campaign to see engagement here."
-                    : "Send a few campaigns to compare open rates here."}
-                </p>
-              </div>
+              // A radar needs three points to be a shape.
+              <ChartEmpty
+                art={<RadarChartArt />}
+                title={openRateRadar.length === 0 ? "No open rates yet" : "Not enough sends yet"}
+                description={
+                  openRateRadar.length === 0
+                    ? "Once you send campaigns, this compares how many people opened each one."
+                    : `This compares open rates once ${MIN_RADAR_POINTS} campaigns have gone out. You have sent ${openRateRadar.length}.`
+                }
+              />
             )}
           </div>
         </ChartCard>
@@ -497,9 +521,29 @@ export default function DashboardHome() {
         <div className="overflow-hidden rounded-[1.125rem] border border-border bg-card">
           <CardContent className="px-0 pt-2">
           {recentCampaigns.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">
-              No campaigns yet — create your first one to see activity here.
-            </p>
+            // Same empty state as the templates and domains cards below.
+            <Empty className="border-0 py-10">
+              <EmptyHeader>
+                <EmptyMedia>
+                  <IconStack aria-hidden="true" className="h-24 w-22">
+                    <SendIcon className="size-5" />
+                  </IconStack>
+                </EmptyMedia>
+                <EmptyTitle>No campaigns yet</EmptyTitle>
+                <EmptyDescription>
+                  Your campaigns show up here with who they went to and how
+                  many people opened them.
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button size="sm" asChild>
+                  <Link href="/dashboard/campaigns?create=1">
+                    <PlusIcon data-icon="inline-start" />
+                    Create a campaign
+                  </Link>
+                </Button>
+              </EmptyContent>
+            </Empty>
           ) : (
             <div className="relative overflow-hidden rounded-b-xl">
               <Table>
