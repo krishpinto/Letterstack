@@ -14,10 +14,18 @@ import type {
   TextBlock,
   VideoBlock,
 } from "./document";
+import { googleFontsHref } from "./fonts";
 import { htmlToText, linkText } from "./plain-text";
 import { normalizeImageUrl, normalizeLinkUrl, sanitizeEmailDocument } from "./sanitize";
 import { getEmailContainerShadow } from "./shadow";
 import { socialIconSrc, socialLabel } from "./social";
+import {
+  CLASSIC_TYPE_SCALE,
+  HEADING_LEVEL_ROLE,
+  typeCss,
+  type TypeRole,
+  type TypeScale,
+} from "./typography";
 
 export type CompiledEmail = {
   html: string;
@@ -28,9 +36,10 @@ export function compileEmailDocument(input: EmailDocument): CompiledEmail {
   // Sanitized on every compile, not only on save: documents stored before
   // write-time sanitizing existed are still sent and previewed, and this is
   // the one function every preview and every send goes through.
-  const document = withAttributeSafeStyles(
-    withNormalizedUrls(sanitizeEmailDocument(input)),
-  );
+  const clean = withNormalizedUrls(sanitizeEmailDocument(input));
+  // Read before the style values are attribute-escaped below.
+  const fontsHref = googleFontsHref(usedFontStacks(clean));
+  const document = withAttributeSafeStyles(clean);
   const body = document.blocks
     .map((block) => renderBlock(block, document))
     .join("");
@@ -46,7 +55,7 @@ export function compileEmailDocument(input: EmailDocument): CompiledEmail {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="x-apple-disable-message-reformatting">
-    <title>${escapeHtml(document.name)}</title>
+    <title>${escapeHtml(document.name)}</title>${fontsHref ? webFontLink(fontsHref) : ""}
     <!--[if mso]>
     <noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript>
     <![endif]-->
@@ -92,6 +101,32 @@ export function compileEmailDocument(input: EmailDocument): CompiledEmail {
   ]);
 
   return { html, text };
+}
+
+/**
+ * The web-font stylesheet, hidden from Outlook on Windows: when it sees a web
+ * font it cannot load, it ignores the rest of the stack and falls back to
+ * Times New Roman. Behind the conditional it never sees it and uses the
+ * stack's web-safe fallback, as Gmail does.
+ */
+function webFontLink(href: string): string {
+  return `
+    <!--[if !mso]><!--><link href="${escapeAttribute(href)}" rel="stylesheet" type="text/css"><!--<![endif]-->`;
+}
+
+/** Every font-family list the email uses: theme body and heading fonts, and
+ *  per-heading overrides. */
+function usedFontStacks(document: EmailDocument): (string | undefined)[] {
+  return [
+    document.settings.fontFamily,
+    document.settings.headingFontFamily,
+    ...document.blocks.map((block) => (block.type === "heading" ? block.fontFamily : undefined)),
+  ];
+}
+
+/** The theme's heading font: its own when set, otherwise the body font. */
+function headingFont(document: EmailDocument): string {
+  return document.settings.headingFontFamily ?? document.settings.fontFamily;
 }
 
 export function compilePlainText(input: EmailDocument) {
@@ -191,6 +226,7 @@ const BLOCK_STYLE_FIELDS = [
   "textColor",
   "borderColor",
   "columnBackgroundColor",
+  "fontFamily",
 ] as const;
 
 /**
@@ -315,24 +351,44 @@ function renderTextBlock(block: TextBlock, document: EmailDocument) {
     : "";
 
   const headingHtml = stripOuterP(block.heading);
-  const bodyHtml = styleBodyHtml(block.body, textColor, ff, "16px", "1.65");
+  const bodyType = textType(document, "body", "font-size:16px;line-height:1.65;");
+  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily);
+  const headingType = textType(
+    document,
+    "h1",
+    "font-size:30px;line-height:1.14;font-weight:800;letter-spacing:0;",
+  );
 
   return `
             <tr>
               <td align="${block.align}" style="padding:28px ${p}px 18px ${p}px;">
                 ${eyebrow}
-                <h1 style="margin:0 0 12px 0;color:${textColor};font-family:${ff};font-size:30px;line-height:1.14;font-weight:800;letter-spacing:0;">${headingHtml}</h1>
-                <div style="margin:0;color:${textColor};font-family:${ff};font-size:16px;line-height:1.65;">${bodyHtml}</div>
+                <h1 style="margin:0 0 12px 0;color:${textColor};font-family:${headingFont(document)};${headingType}">${headingHtml}</h1>
+                <div style="margin:0;color:${textColor};font-family:${ff};${bodyType}">${bodyHtml}</div>
               </td>
             </tr>`;
 }
 
 function renderHeadingBlock(block: HeadingBlock, document: EmailDocument) {
   const textColor = block.textColor ?? document.settings.textColor;
-  const ff = document.settings.fontFamily;
+  const ff = block.fontFamily ?? headingFont(document);
   const p = document.settings.padding;
-  const sizes: Record<1 | 2 | 3, string> = { 1: "32px", 2: "24px", 3: "18px" };
-  const base = `color:${textColor};font-family:${ff};font-size:${sizes[block.level]};line-height:1.2;font-weight:800;`;
+  const scale = document.settings.typeScale;
+  let type: string;
+  if (scale || block.level === 0) {
+    // Display has no classic size, so it always reads from a scale.
+    const role = (scale ?? CLASSIC_TYPE_SCALE)[HEADING_LEVEL_ROLE[block.level]];
+    type = typeCss({
+      ...role,
+      size: block.fontSize ?? role.size,
+      weight: block.fontWeight ?? role.weight,
+    });
+  } else {
+    const sizes: Record<1 | 2 | 3, string> = { 1: "32px", 2: "24px", 3: "18px" };
+    const size = block.fontSize !== undefined ? `${block.fontSize}px` : sizes[block.level];
+    type = `font-size:${size};line-height:1.2;font-weight:${block.fontWeight ?? 800};`;
+  }
+  const base = `color:${textColor};font-family:${ff};${type}`;
   // The editor can emit multi-paragraph headings. Block-level <p> tags inside
   // an <h1> get split apart by HTML parsers (losing every inline style), so
   // render in a <div> — like the canvas does — and style inner <p>s directly.
@@ -356,11 +412,12 @@ function renderParagraphBlock(block: ParagraphBlock, document: EmailDocument) {
   const textColor = block.textColor ?? document.settings.textColor;
   const ff = document.settings.fontFamily;
   const p = document.settings.padding;
-  const bodyHtml = styleBodyHtml(block.body, textColor, ff, "16px", "1.65");
+  const bodyType = textType(document, "body", "font-size:16px;line-height:1.65;");
+  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily);
   return `
             <tr>
               <td align="${block.align}" style="padding:8px ${p}px 16px ${p}px;">
-                <div style="margin:0;color:${textColor};font-family:${ff};font-size:16px;line-height:1.65;">${bodyHtml}</div>
+                <div style="margin:0;color:${textColor};font-family:${ff};${bodyType}">${bodyHtml}</div>
               </td>
             </tr>`;
 }
@@ -472,6 +529,12 @@ function renderColumnsBlock(block: ColumnsBlock, document: EmailDocument): strin
   // dir="ltr" back so its own text is unaffected.
   const reverse = block.mobile === "stack-reverse";
   const ordered = reverse ? [...block.columns].reverse() : block.columns;
+  const columnHeadingType = textType(
+    document,
+    "h3",
+    "font-size:18px;line-height:1.25;font-weight:800;",
+  );
+  const columnBodyType = textType(document, "small", "font-size:14px;line-height:1.55;");
 
   const cells = ordered
     .map((column) => {
@@ -497,7 +560,7 @@ function renderColumnsBlock(block: ColumnsBlock, document: EmailDocument): strin
       const eyebrow = column.eyebrow
         ? `<p style="margin:0 0 6px 0;color:${document.settings.accentColor};font-family:${ff};font-size:11px;font-weight:700;letter-spacing:0;text-transform:uppercase;">${escapeHtml(column.eyebrow)}</p>`
         : "";
-      const bodyHtml = styleBodyHtml(column.body, textColor, ff, "14px", "1.55");
+      const bodyHtml = styleBodyHtml(column.body, textColor, ff, columnBodyType, document.settings.typeScale, document.settings.headingFontFamily);
       const cta =
         column.showCta && (column.linkLabel || column.linkUrl)
           ? `<a${hrefAttr(column.linkUrl)} style="color:${document.settings.linkColor};font-family:${ff};font-size:13px;font-weight:700;text-decoration:none;">${escapeHtml(column.linkLabel || "Learn more")} →</a>`
@@ -505,8 +568,8 @@ function renderColumnsBlock(block: ColumnsBlock, document: EmailDocument): strin
       const inner = `
                         ${image}
                         ${eyebrow}
-                        <h3 style="margin:0 0 8px 0;color:${textColor};font-family:${ff};font-size:18px;line-height:1.25;font-weight:800;">${stripOuterP(column.heading)}</h3>
-                        <div style="margin:0 0 ${cta ? "12px" : "0"} 0;color:${textColor};font-family:${ff};font-size:14px;line-height:1.55;">${bodyHtml}</div>
+                        <h3 style="margin:0 0 8px 0;color:${textColor};font-family:${headingFont(document)};${columnHeadingType}">${stripOuterP(column.heading)}</h3>
+                        <div style="margin:0 0 ${cta ? "12px" : "0"} 0;color:${textColor};font-family:${ff};${columnBodyType}">${bodyHtml}</div>
                         ${cta}`;
       return `
                     <td class="${colClass}"${reverse ? ' dir="ltr"' : ""} valign="${valign}" width="${widthPct}%" style="width:${widthPct}%;vertical-align:${valign};padding:${block.cellPadding}px;${bg}${border}${radius}box-sizing:border-box;">
@@ -542,7 +605,9 @@ function renderArticleCardBlock(
 
   const textColor = block.textColor ?? document.settings.textColor;
   const ff = document.settings.fontFamily;
-  const bodyHtml = styleBodyHtml(block.body, textColor, ff, "14px", "1.6");
+  const headlineType = textType(document, "h3", "font-size:18px;line-height:1.3;font-weight:800;");
+  const bodyType = textType(document, "small", "font-size:14px;line-height:1.6;");
+  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily);
   const showCta = block.showCta ?? Boolean(block.linkUrl);
   const ctaStyle = block.ctaStyle ?? "link";
   const cta =
@@ -554,8 +619,8 @@ function renderArticleCardBlock(
 
   const textCell = `
                     <td width="60%" valign="top" style="padding:0 0 0 ${block.imagePosition === "left" ? "16" : "0"}px;">
-                      <h2 style="margin:0 0 10px 0;color:${textColor};font-family:${ff};font-size:18px;line-height:1.3;font-weight:800;">${stripOuterP(block.headline)}</h2>
-                      <div style="margin:0 0 14px 0;color:${textColor};font-family:${ff};font-size:14px;line-height:1.6;">${bodyHtml}</div>
+                      <h2 style="margin:0 0 10px 0;color:${textColor};font-family:${headingFont(document)};${headlineType}">${stripOuterP(block.headline)}</h2>
+                      <div style="margin:0 0 14px 0;color:${textColor};font-family:${ff};${bodyType}">${bodyHtml}</div>
                       ${cta}
                     </td>`;
 
@@ -579,7 +644,7 @@ function renderArticleCardBlock(
 function renderRawHtmlBlock(block: RawHtmlBlock, document: EmailDocument) {
   return `
             <tr>
-              <td style="padding:24px ${document.settings.padding}px;color:${block.textColor ?? document.settings.textColor};font-family:${document.settings.fontFamily};font-size:16px;line-height:1.6;">
+              <td style="padding:24px ${document.settings.padding}px;color:${block.textColor ?? document.settings.textColor};font-family:${document.settings.fontFamily};${textType(document, "body", "font-size:16px;line-height:1.6;")}">
                 ${block.html}
               </td>
             </tr>`;
@@ -671,14 +736,36 @@ function stripOuterP(html: string): string {
   return stripped || html;
 }
 
+/**
+ * Type declarations for one role: from the document's type scale when it has
+ * one, otherwise the classic declarations the compiler always wrote there —
+ * passed in literally, so a document without a scale compiles byte for byte
+ * as before.
+ */
+function textType(document: EmailDocument, role: TypeRole, classic: string): string {
+  const scale = document.settings.typeScale;
+  return scale ? typeCss(scale[role]) : classic;
+}
+
+/**
+ * Inline styles for every element of a rich-text field. `type` is the run's
+ * font declarations (see textType); with a type scale, headings inside the
+ * text take the scale's H2/H3 instead of the classic fixed sizes.
+ */
 function styleBodyHtml(
   html: string,
   color: string,
   fontFamily: string,
-  fontSize: string,
-  lineHeight: string
+  type: string,
+  scale?: TypeScale,
+  headingFontFamily?: string,
 ): string {
-  const base = `color:${color};font-family:${fontFamily};font-size:${fontSize};line-height:${lineHeight};`;
+  const base = `color:${color};font-family:${fontFamily};${type}`;
+  // Only written when the theme has its own heading font, so documents
+  // without one keep their exact output.
+  const headingFontDecl = headingFontFamily ? `font-family:${headingFontFamily};` : "";
+  const h2Type = (scale ? typeCss(scale.h2) : "font-size:20px;font-weight:800;") + headingFontDecl;
+  const h3Type = (scale ? typeCss(scale.h3) : "font-size:16px;font-weight:700;") + headingFontDecl;
   return html
     .replace(
       /<p(\s[^>]*)?>(?!<\/p>)/g,
@@ -689,7 +776,7 @@ function styleBodyHtml(
       (_, a = "") =>
         mergeStyle(
           "h2",
-          `margin:0 0 10px 0;${base}font-size:20px;font-weight:800;`,
+          `margin:0 0 10px 0;${base}${h2Type}`,
           a
         )
     )
@@ -698,7 +785,7 @@ function styleBodyHtml(
       (_, a = "") =>
         mergeStyle(
           "h3",
-          `margin:0 0 8px 0;${base}font-size:16px;font-weight:700;`,
+          `margin:0 0 8px 0;${base}${h3Type}`,
           a
         )
     )

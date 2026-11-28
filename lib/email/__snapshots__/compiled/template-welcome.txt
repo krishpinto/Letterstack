@@ -1,0 +1,27 @@
+Welcome aboard 👋
+Thanks for joining — here's how to get started.
+
+Welcome aboard 👋
+
+We're so glad you're here. You've just joined a community of people who care about the same things you do — and we can't wait to share what's next.
+
+Get started (https://example.com)
+
+Here's what to expect
+
+Monthly stories
+
+One thoughtful issue a month. No spam, ever.
+
+Members first
+
+Early access to everything we publish.
+
+One-click opt-out
+
+Change your mind? Unsubscribe anytime.
+
+Your Organization
+123 Main Street, City, State 12345
+
+To unsubscribe: {{unsubscribe_url}}

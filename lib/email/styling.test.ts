@@ -1,0 +1,178 @@
+// @vitest-environment jsdom
+// The editor's design properties (type scale, fonts, badges, designed
+// buttons, ratios, cards, footers). Each one is opt-in: the snapshot tests
+// prove documents without them are unchanged; these prove they work.
+import { describe, expect, it } from "vitest";
+import { compileEmailDocument } from "./compiler";
+import {
+  createBlock,
+  createDocument,
+  type EmailBlock,
+  type EmailDocument,
+} from "./document";
+import { sanitizeEmailDocument } from "./sanitize";
+import { EDITORIAL_TYPE_SCALE } from "./typography";
+
+function doc(blocks: EmailBlock[], patch: Partial<EmailDocument["settings"]> = {}) {
+  const document = createDocument({ blocks });
+  document.settings = { ...document.settings, ...patch };
+  return document;
+}
+
+function block<T extends EmailBlock["type"]>(
+  type: T,
+  patch: Partial<Extract<EmailBlock, { type: T }>> = {},
+): EmailBlock {
+  return { ...createBlock(type), ...patch } as EmailBlock;
+}
+
+function parse(html: string) {
+  return new DOMParser().parseFromString(html, "text/html");
+}
+
+describe("type scale", () => {
+  it("styles headings and body text from the theme scale", () => {
+    const { html } = compileEmailDocument(
+      doc(
+        [
+          block("heading", { text: "<p>Hero</p>", level: 0 }),
+          block("paragraph", { body: "<p>Body copy</p>" }),
+        ],
+        { typeScale: EDITORIAL_TYPE_SCALE },
+      ),
+    );
+    expect(html).toContain(
+      "font-size:52px;line-height:1.05;font-weight:400;letter-spacing:-1px;",
+    );
+    expect(html).toContain("font-size:17px;line-height:1.6;font-weight:400;letter-spacing:0px;");
+  });
+
+  it("lets one heading override the size and weight, past 32px", () => {
+    const { html } = compileEmailDocument(
+      doc([block("heading", { text: "<p>Big</p>", level: 1, fontSize: 64, fontWeight: 300 })]),
+    );
+    expect(html).toContain("font-size:64px;line-height:1.2;font-weight:300;");
+  });
+
+  it("renders a display heading without a scale at the display size", () => {
+    const { html } = compileEmailDocument(doc([block("heading", { level: 0 })]));
+    expect(html).toContain("font-size:52px;");
+  });
+
+  it("keeps rich-text size and weight spans", () => {
+    const { html } = compileEmailDocument(
+      doc([
+        block("paragraph", {
+          body: '<p><span style="font-size: 56px; font-weight: 300">Huge</span></p>',
+        }),
+      ]),
+    );
+    const span = parse(html).querySelector("td div p span") as HTMLElement;
+    expect(span.style.fontSize).toBe("56px");
+    expect(span.style.fontWeight).toBe("300");
+  });
+
+  it("never fills in a scale for a document that has none", () => {
+    const clean = sanitizeEmailDocument(doc([block("paragraph")]));
+    expect(clean.settings.typeScale).toBeUndefined();
+  });
+
+  it("clamps nonsense scale values", () => {
+    const clean = sanitizeEmailDocument(
+      doc([], {
+        typeScale: {
+          ...EDITORIAL_TYPE_SCALE,
+          display: { size: 9999, weight: 450, lineHeight: -1, letterSpacing: "x" as unknown as number },
+        },
+      }),
+    );
+    expect(clean.settings.typeScale?.display).toEqual({
+      size: 120,
+      weight: 500,
+      lineHeight: 0.8,
+      letterSpacing: -1,
+    });
+  });
+});
+
+describe("fonts", () => {
+  const INTER = "Inter, Arial, Helvetica, sans-serif";
+  const PLAYFAIR = "'Playfair Display', Georgia, 'Times New Roman', serif";
+
+  it("adds no font stylesheet when only web-safe fonts are used", () => {
+    const { html } = compileEmailDocument(doc([block("heading")]));
+    expect(html).not.toContain("fonts.googleapis.com");
+  });
+
+  it("links the web fonts in use, hidden from Outlook", () => {
+    const { html } = compileEmailDocument(
+      doc([block("heading")], { fontFamily: INTER, headingFontFamily: PLAYFAIR }),
+    );
+    expect(html).toContain(
+      '<!--[if !mso]><!--><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&amp;family=Playfair+Display:wght@400;500;600;700;800;900&amp;display=swap" rel="stylesheet" type="text/css"><!--<![endif]-->',
+    );
+  });
+
+  it("uses the heading font for headings and the body font for body text", () => {
+    const { html } = compileEmailDocument(
+      doc(
+        [block("heading", { text: "<p>Title</p>" }), block("paragraph", { body: "<p>Copy</p>" })],
+        { fontFamily: INTER, headingFontFamily: PLAYFAIR },
+      ),
+    );
+    const page = parse(html);
+    const [heading, body] = [...page.querySelectorAll<HTMLElement>("td > div")];
+    expect(heading.style.fontFamily).toContain("Playfair Display");
+    expect(body.style.fontFamily).toContain("Inter");
+  });
+
+  it("lets one heading pick its own font, and links it", () => {
+    const { html } = compileEmailDocument(
+      doc([block("heading", { fontFamily: "Lora, Georgia, 'Times New Roman', serif" })]),
+    );
+    expect(html).toContain("family=Lora");
+    expect(html).toContain("font-family:Lora, Georgia, &#039;Times New Roman&#039;, serif;");
+  });
+
+  it("drops a font list that could escape its declaration", () => {
+    const clean = sanitizeEmailDocument(
+      doc([block("heading", { fontFamily: "Arial;background:url(x)" })], {
+        headingFontFamily: "x;color:red",
+      }),
+    );
+    expect(clean.settings.headingFontFamily).toBeUndefined();
+    expect((clean.blocks[0] as { fontFamily?: string }).fontFamily).toBeUndefined();
+  });
+});
+
+describe("two-tone headlines", () => {
+  const TWO_TONE = '<p>Spring <span style="color: rgb(224, 92, 58);">season</span> opens</p>';
+
+  it.each([
+    ["heading", block("heading", { text: TWO_TONE, level: 0 })],
+    ["text section", block("text", { heading: TWO_TONE })],
+    ["article card", block("articleCard", { headline: TWO_TONE })],
+  ])("keeps a coloured word in a %s headline", (_name, b) => {
+    const { html } = compileEmailDocument(doc([b], { typeScale: EDITORIAL_TYPE_SCALE }));
+    const span = [...parse(html).querySelectorAll<HTMLElement>("span")].find(
+      (el) => el.textContent === "season",
+    );
+    expect(span?.style.color).toBe("rgb(224, 92, 58)");
+    // The rest of the headline keeps the block colour.
+    expect(span?.parentElement?.textContent).toContain("Spring");
+  });
+
+  it("keeps a coloured word in a column heading", () => {
+    const columns = block("columns") as Extract<EmailBlock, { type: "columns" }>;
+    columns.columns[0].heading = TWO_TONE;
+    const { html } = compileEmailDocument(doc([columns]));
+    expect(html).toContain('<span style="color: rgb(224, 92, 58);">season</span>');
+  });
+
+  it("keeps a coloured word in a multi-line heading", () => {
+    const { html } = compileEmailDocument(
+      doc([block("heading", { text: `<p>Line one</p>${TWO_TONE}` })]),
+    );
+    expect(html).toContain('<span style="color: rgb(224, 92, 58);">season</span>');
+  });
+});

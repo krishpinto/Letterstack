@@ -22,7 +22,7 @@ import {
   type SlashItem,
 } from "./slash-command-extension";
 
-// ─── Extend TextStyle with fontSize ──────────────────────────────────────────
+// ─── Extend TextStyle with fontSize and fontWeight ───────────────────────────
 
 const TextStyleExtended = TextStyle.extend({
   addAttributes() {
@@ -33,6 +33,14 @@ const TextStyleExtended = TextStyle.extend({
         parseHTML: (el: HTMLElement) => el.style.fontSize || null,
         renderHTML: (attrs: Record<string, unknown>) =>
           attrs.fontSize ? { style: `font-size: ${attrs.fontSize}` } : {},
+      },
+      // Kept on the span like font-size, so the compiler carries it into the
+      // email untouched (sanitizeEmailHtml keeps inline styles).
+      fontWeight: {
+        default: null,
+        parseHTML: (el: HTMLElement) => el.style.fontWeight || null,
+        renderHTML: (attrs: Record<string, unknown>) =>
+          attrs.fontWeight ? { style: `font-weight: ${attrs.fontWeight}` } : {},
       },
     };
   },

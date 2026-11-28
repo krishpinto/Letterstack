@@ -50,6 +50,7 @@ import {
 import { FormattingToolbar } from "@/components/editor/formatting-toolbar"
 import { SortableBlockList } from "@/components/editor/sortable-block-list"
 import { StylesPanel } from "@/components/editor/styles-panel"
+import { useWebFonts } from "@/components/editor/font-select"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -1674,6 +1675,12 @@ function EmailCanvas({
   inspectorOpen: boolean
   onCloseInspector: () => void
 }) {
+  // Web fonts the document uses, loaded so the canvas shows them.
+  useWebFonts([
+    document.settings.fontFamily,
+    document.settings.headingFontFamily,
+    ...document.blocks.map((block) => (block.type === "heading" ? block.fontFamily : undefined)),
+  ])
   return (
     <section
       className="flex min-h-0 flex-1 overflow-hidden [&_.ls-hover-drag-handle]:hidden [&_.ls-selected-block-highlight]:shadow-[inset_0_0_0_2px_var(--primary),0_0_0_3px_color-mix(in_oklch,var(--primary),transparent_78%)]"
@@ -1690,7 +1697,17 @@ function EmailCanvas({
           }
         }}
       >
-        <CanvasFormattingToolbar onClose={onCloseInspector} />
+        <CanvasFormattingToolbar
+          onClose={onCloseInspector}
+          swatches={[
+            { label: "Accent", color: document.settings.accentColor },
+            { label: "Link", color: document.settings.linkColor },
+            { label: "Text", color: document.settings.textColor },
+          ].filter(
+            (swatch, index, all) =>
+              all.findIndex((other) => other.color.toLowerCase() === swatch.color.toLowerCase()) === index,
+          )}
+        />
         <div
           className="relative w-full overflow-visible bg-card"
           style={{
@@ -1724,7 +1741,13 @@ function PaletteDragChip({ blockType }: { blockType: EmailBlock["type"] }) {
   )
 }
 
-function CanvasFormattingToolbar({ onClose }: { onClose: () => void }) {
+function CanvasFormattingToolbar({
+  onClose,
+  swatches,
+}: {
+  onClose: () => void
+  swatches: { label: string; color: string }[]
+}) {
   const { activeEditor } = useEditorToolbar()
 
   if (!activeEditor) return null
@@ -1735,7 +1758,7 @@ function CanvasFormattingToolbar({ onClose }: { onClose: () => void }) {
       onClick={(event) => event.stopPropagation()}
     >
       <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border bg-popover px-2 py-1.5 text-popover-foreground shadow-lg">
-        <FormattingToolbar editor={activeEditor} />
+        <FormattingToolbar editor={activeEditor} swatches={swatches} />
         <Separator orientation="vertical" className="mx-1 data-vertical:h-7" />
         <Button
           type="button"

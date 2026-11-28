@@ -61,8 +61,11 @@ import {
   type TextBlock,
   type VideoBlock,
 } from "@/lib/email/document";
+import { headingTypeStyle, type HeadingLevel } from "@/lib/email/typography";
 import { BLOCK_LABELS } from "./editor-types";
 import { ImageUploadInput } from "./image-upload-input";
+import { TypeOverrideFields } from "./type-scale-fields";
+import { FontSelect } from "./font-select";
 
 /**
  * Blocks whose text "Text color" actually recolours, in the canvas and in
@@ -162,7 +165,7 @@ export function BlockInspector({
             <AccordionContent className="h-auto px-4 pb-4">
               <FieldGroup>
                 {block.type === "text"        && <TextBlockFields        block={block} onChange={setBlock} />}
-                {block.type === "heading"     && <HeadingBlockFields     block={block} onChange={setBlock} />}
+                {block.type === "heading"     && <HeadingBlockFields     block={block} document={document} onChange={setBlock} />}
                 {block.type === "paragraph"   && <ParagraphBlockFields   block={block} onChange={setBlock} />}
                 {block.type === "image"       && <ImageBlockFields       block={block} onChange={setBlock} />}
                 {block.type === "button"      && <ButtonBlockFields      block={block} onChange={setBlock} />}
@@ -295,8 +298,12 @@ function TextBlockFields({
 }
 
 function HeadingBlockFields({
-  block, onChange,
-}: { block: HeadingBlock; onChange: (u: (b: EmailBlock) => EmailBlock) => void }) {
+  block, document, onChange,
+}: {
+  block: HeadingBlock;
+  document: EmailDocument;
+  onChange: (u: (b: EmailBlock) => EmailBlock) => void;
+}) {
   return (
     <>
       <Field>
@@ -308,14 +315,27 @@ function HeadingBlockFields({
         <OptionToggle
           ariaLabel="Heading level"
           value={String(block.level)}
-          onChange={(v) => onChange((b) => ({ ...b, level: Number(v) as 1 | 2 | 3 }) as HeadingBlock)}
+          onChange={(v) => onChange((b) => ({ ...b, level: Number(v) as HeadingLevel }) as HeadingBlock)}
           options={[
+            { value: "0", label: "Display" },
             { value: "1", label: "H1" },
             { value: "2", label: "H2" },
             { value: "3", label: "H3" },
           ]}
         />
       </Field>
+      <TypeOverrideFields
+        inherited={headingTypeStyle(document.settings.typeScale, block.level)}
+        fontSize={block.fontSize}
+        fontWeight={block.fontWeight}
+        onChange={(patch) => onChange((b) => ({ ...b, ...patch }) as HeadingBlock)}
+      />
+      <FontSelect
+        label="Font"
+        value={block.fontFamily}
+        inheritLabel="Theme heading font"
+        onChange={(fontFamily) => onChange((b) => ({ ...b, fontFamily }) as HeadingBlock)}
+      />
       <AlignmentField value={block.align} onChange={(align) => onChange((b) => ({ ...b, align }) as HeadingBlock)} />
     </>
   );
@@ -746,14 +766,22 @@ function ColumnsBlockFields({
               <Input
                 value={plainFromHtml(column.heading)}
                 placeholder="Column headline"
+                disabled={hasInlineFormatting(column.heading)}
                 onChange={(e) => setColumn(column.id, { heading: htmlFromPlain(e.target.value) })}
               />
               <Textarea
                 rows={3}
                 value={plainFromHtml(column.body)}
                 placeholder="Column description"
+                disabled={hasInlineFormatting(column.body)}
                 onChange={(e) => setColumn(column.id, { body: htmlFromPlain(e.target.value) })}
               />
+              {(hasInlineFormatting(column.heading) || hasInlineFormatting(column.body)) && (
+                <FieldDescription>
+                  Formatted text (colours, bold, links) is edited on the canvas, so
+                  plain-text edits here can&apos;t strip it.
+                </FieldDescription>
+              )}
             </div>
 
             <Field>
@@ -810,6 +838,11 @@ function ColumnsBlockFields({
       </FieldGroup>
     </>
   );
+}
+
+/** True when rich text carries inline formatting a plain field would lose. */
+function hasInlineFormatting(html: string) {
+  return /<(span|strong|em|b|i|u|s|a|mark|code)\b/i.test(html);
 }
 
 function plainFromHtml(html: string) {

@@ -37,6 +37,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   FORMATTING_FONT_SIZES,
+  FORMATTING_FONT_WEIGHTS,
   FORMATTING_TEXT_TYPES,
   getCurrentFontSize,
   getCurrentTextType,
@@ -49,7 +50,14 @@ import {
  * editor. It acts on whichever text block is currently selected (`editor`).
  * When nothing editable is selected it shows a muted hint instead.
  */
-export function FormattingToolbar({ editor }: { editor: Editor | null }) {
+export function FormattingToolbar({
+  editor,
+  swatches = [],
+}: {
+  editor: Editor | null;
+  /** Theme colours offered one click away, for two-tone headlines. */
+  swatches?: { label: string; color: string }[];
+}) {
   const [, force] = React.useReducer((x) => x + 1, 0);
 
   // Link editing runs through the themed coss-dialog. The TipTap selection is
@@ -292,6 +300,40 @@ export function FormattingToolbar({ editor }: { editor: Editor | null }) {
         </SelectContent>
       </Select>
 
+      <Select
+        value={String(editor.getAttributes("textStyle").fontWeight ?? "default")}
+        onValueChange={(value) => {
+          editor
+            .chain()
+            .focus()
+            .setMark("textStyle", { fontWeight: value === "default" ? null : value })
+            .run();
+        }}
+      >
+        <SelectTrigger
+          size="sm"
+          className="h-7 w-[92px] text-xs"
+          title="Font weight"
+          onMouseDown={(event) => event.stopPropagation()}
+        >
+          <SelectValue>
+            {FORMATTING_FONT_WEIGHTS.find(
+              (w) => w.value === String(editor.getAttributes("textStyle").fontWeight),
+            )?.label ?? "Weight"}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent className="min-w-[120px]">
+          <SelectGroup>
+            <SelectItem value="default">Default</SelectItem>
+            {FORMATTING_FONT_WEIGHTS.map((weight) => (
+              <SelectItem key={weight.value} value={weight.value}>
+                <span style={{ fontWeight: Number(weight.value) }}>{weight.label}</span>
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+
       <ToolbarSeparator />
 
       <ColorButton
@@ -307,6 +349,34 @@ export function FormattingToolbar({ editor }: { editor: Editor | null }) {
           A
         </span>
       </ColorButton>
+      {swatches.map((swatch) => (
+        <button
+          key={swatch.label}
+          type="button"
+          title={`${swatch.label} (${swatch.color})`}
+          aria-label={`Text color: ${swatch.label}`}
+          onMouseDown={(event) => {
+            // Keep the editor selection: apply to the highlighted words.
+            event.preventDefault();
+            editor.chain().focus().setColor(swatch.color).run();
+          }}
+          className="mx-0.5 size-4 shrink-0 rounded-full border border-foreground/20 transition-transform hover:scale-110"
+          style={{ backgroundColor: swatch.color }}
+        />
+      ))}
+      {editor.getAttributes("textStyle").color && (
+        <ToolbarButton
+          active={false}
+          onMouseDown={(event) => {
+            event.preventDefault();
+            editor.chain().focus().unsetColor().run();
+          }}
+          className="text-[10px]"
+          title="Remove text color"
+        >
+          ∅
+        </ToolbarButton>
+      )}
 
       <ColorButton
         editor={editor}

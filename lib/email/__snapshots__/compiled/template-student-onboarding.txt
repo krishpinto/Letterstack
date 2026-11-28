@@ -1,0 +1,46 @@
+Welcome to {{organization}} — your onboarding starts here
+Everything you need for a smooth first week.
+
+New student onboarding
+
+Get ready to shine
+
+Your onboarding starts here. Everything you need for a smooth first week — your checklist, the key dates, and the people who'll help you settle in.
+
+Start onboarding (https://example.com)
+
+Three things to do first
+
+Step 01
+
+Meet your advisor
+
+Book a 20-minute chat to map out your first semester.
+
+Step 02
+
+Set up your account
+
+Activate your campus login, email and student portal.
+
+Step 03
+
+Find your people
+
+Join a club or two — it's the fastest way to feel at home.
+
+We're here for you
+
+Questions about housing, timetables or anything else? Our student success team is one message away, all year round.
+
+See the full guide (https://example.com)
+
+Instagram: https://example.com
+Facebook: https://example.com
+LinkedIn: https://example.com
+YouTube: https://example.com
+
+Your Organization
+123 Main Street, City, State 12345
+
+To unsubscribe: {{unsubscribe_url}}

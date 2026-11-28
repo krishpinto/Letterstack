@@ -1,0 +1,79 @@
+Everything new this month
+
+Example Co (https://example.com)
+
+Hero (https://example.com/hero)
+
+Big news today
+
+First line
+
+Second line
+
+Small heading
+
+Regular bold link (https://example.com).
+
+Inline h2
+
+Inline h3
+
+Quote
+
+1. One
+
+Big text
+
+Primary (https://example.com)
+
+Secondary (https://example.com/2)
+
+Stretched (https://example.com)
+
+One
+
+Left
+
+Left body
+
+More (https://example.com/l)
+
+Right
+
+Right body
+
+A
+
+a
+
+B
+
+b
+
+C
+
+c
+
+Left image
+
+Story.
+
+Read (https://example.com/s)
+
+Right image
+
+Story.
+
+Read more (https://example.com/r)
+
+Cell
+
+Watch the demo (https://example.com/video)
+
+Instagram: https://instagram.com/example
+Website: https://example.com
+
+Example Co
+2 Example Street
+
+To unsubscribe: {{unsubscribe_url}}

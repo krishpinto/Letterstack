@@ -1,0 +1,28 @@
+You're invited
+Save the date — here are the details.
+
+You're invited
+
+Saturday, the 14th · 6:00 PM
+The Grand Hall · 123 Main Street
+
+RSVP now (https://example.com)
+
+How the evening runs
+
+6:00 PM
+
+Welcome drinks & mingling
+
+7:00 PM
+
+Dinner & the main programme
+
+9:00 PM
+
+Music, dancing & dessert
+
+Your Organization
+123 Main Street, City, State 12345
+
+To unsubscribe: {{unsubscribe_url}}
