@@ -2,11 +2,8 @@ import { describe, expect, it } from "vitest";
 import { compileEmailDocument } from "./compiler";
 import { normalizeDocument } from "./document";
 import { sanitizeEmailDocument } from "./sanitize";
+import { GMAIL_CLIP_BYTES } from "./size";
 import { PREBUILT_TEMPLATES, blankDocument } from "./templates";
-
-// Gmail clips a message whose HTML is over about 102KB and hides the rest
-// behind "View entire message", which also hides the open-tracking pixel.
-const GMAIL_CLIP_BYTES = 102 * 1024;
 
 const STARTERS = [
   ...PREBUILT_TEMPLATES.map((t) => [t.id, t.build] as const),

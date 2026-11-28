@@ -66,6 +66,12 @@ import {
 } from "@/components/ui/select";
 import { STORAGE_KEY, type EmailDocument } from "@/lib/email/document";
 import { PREBUILT_TEMPLATES, blankDocument } from "@/lib/email/templates";
+import {
+  GMAIL_CLIP_BYTES,
+  GMAIL_CLIP_MESSAGE,
+  formatKb,
+  gmailClipRisk,
+} from "@/lib/email/size";
 import { ApiError, errorMessage, fetchJson } from "@/lib/fetch-json";
 import { describeGmailSchedule, estimateGmailSchedule } from "@/lib/send/gmail-schedule";
 import { cn } from "@/lib/utils";
@@ -516,7 +522,7 @@ export function CampaignDetail({
     () => new TextEncoder().encode(campaign.htmlSnapshot).length,
     [campaign.htmlSnapshot],
   );
-  const gmailClipRisk = htmlBytes > 102_000;
+  const clipRisk = gmailClipRisk(htmlBytes);
   const hasContent = campaign.htmlSnapshot.trim().length > 0;
   const hasUnsubscribe = campaign.htmlSnapshot.includes("{{unsubscribe_url}}");
 
@@ -1134,13 +1140,15 @@ export function CampaignDetail({
           </AlertDescription>
         </Alert>
       )}
-      {gmailClipRisk && (
+      {clipRisk !== "ok" && (
         <Alert>
           <TriangleAlertIcon data-icon="inline-start" />
+          <AlertTitle>{GMAIL_CLIP_MESSAGE}</AlertTitle>
           <AlertDescription>
-            This email is {Math.round(htmlBytes / 1024)}KB, which is over
-            Gmail&apos;s clipping limit of about 102KB. Content near the end,
-            including the unsubscribe link, may be hidden.
+            {clipRisk === "over"
+              ? `This email is ${formatKb(htmlBytes)}, which is over Gmail's clipping limit of about ${formatKb(GMAIL_CLIP_BYTES)}.`
+              : `This email is ${formatKb(htmlBytes)}, close to Gmail's clipping limit of about ${formatKb(GMAIL_CLIP_BYTES)}, and link tracking adds more when it sends.`}{" "}
+            Content near the end, including the unsubscribe link, may be hidden.
           </AlertDescription>
         </Alert>
       )}
