@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "The agreement between you and LetterStack: what you can send, what we owe you, plans and billing, and how either side can end it.",
 };
 
-const UPDATED = "28 November 2026";
+const UPDATED = "29 November 2026";
 
 // Where legal questions go. Set NEXT_PUBLIC_CONTACT_EMAIL per deployment.
 const CONTACT_EMAIL =
@@ -19,7 +19,7 @@ const SECTIONS: LegalSection[] = [
     id: "agreement",
     heading: "This agreement",
     blocks: [
-      "These Terms are a binding agreement between you and [YOUR FULL NAME], a sole proprietor based in [CITY], [STATE], India, trading as LetterStack (we, us, our). They govern your use of letterstack.site and everything we offer through it.",
+      "These Terms are a binding agreement between you and Krish Pinto, a sole proprietor based in Mumbai, Maharashtra, India, trading as LetterStack (we, us, our). They govern your use of letterstack.site and everything we offer through it.",
       "By creating an account, or by using the service at all, you accept these Terms. If you are accepting on behalf of an organisation, you confirm you have the authority to bind it, and you and it are both bound.",
       "Our Privacy Policy is part of this agreement. Read it: it explains, among other things, that the mailing lists you upload remain yours and that we process them only on your instructions.",
     ],
@@ -207,7 +207,7 @@ const SECTIONS: LegalSection[] = [
       {
         list: [
           "Governing law: the laws of India, without regard to conflict-of-law rules.",
-          "Jurisdiction: the courts of [CITY], [STATE] have exclusive jurisdiction, and both parties submit to them.",
+          "Jurisdiction: the courts of Mumbai, Maharashtra have exclusive jurisdiction, and both parties submit to them.",
           "Entire agreement: these Terms and the Privacy Policy are the whole agreement between us about the service, and replace anything said before.",
           "Severability: if a provision is held unenforceable, the rest stays in force and the offending provision is narrowed to the minimum extent needed.",
           "No waiver: not enforcing something once does not waive our right to enforce it later.",

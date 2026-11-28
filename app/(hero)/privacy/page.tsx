@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "How LetterStack collects, uses, shares and protects personal data, including data received from Google APIs.",
 };
 
-const UPDATED = "11 November 2026";
+const UPDATED = "29 November 2026";
 
 // Where legal questions go. Set NEXT_PUBLIC_CONTACT_EMAIL per deployment.
 const CONTACT_EMAIL =
@@ -19,7 +19,7 @@ const SECTIONS: LegalSection[] = [
     id: "who-we-are",
     heading: "Who we are",
     blocks: [
-      "LetterStack is an email campaign platform operated by [YOUR FULL NAME], a sole proprietor based in [CITY], [STATE], India, trading as LetterStack. In this policy, LetterStack, we, us and our mean that business. The service is available at letterstack.site.",
+      "LetterStack is an email campaign platform operated by Krish Pinto, a sole proprietor based in Mumbai, Maharashtra, India, trading as LetterStack. In this policy, LetterStack, we, us and our mean that business. The service is available at letterstack.site.",
       `You can reach us about anything in this policy at ${CONTACT_EMAIL}. Under the Digital Personal Data Protection Act, 2023, that address also reaches the person responsible for answering data protection grievances.`,
     ],
   },
