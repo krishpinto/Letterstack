@@ -49,6 +49,7 @@ import {
 } from "@/components/editor/editor-types"
 import { FormattingToolbar } from "@/components/editor/formatting-toolbar"
 import { SectionList, type SectionActions } from "@/components/editor/section-canvas"
+import { SectionInspector } from "@/components/editor/section-inspector"
 import { StylesPanel } from "@/components/editor/styles-panel"
 import { useWebFonts } from "@/components/editor/font-select"
 import { EmailSizeNotice, useCompiledSize } from "@/components/editor/email-size-notice"
@@ -113,6 +114,7 @@ import {
   allBlocks,
   createBlock,
   createSection,
+  customiseLegacySection,
   duplicateBlock,
   duplicateSection,
   findBlock,
@@ -128,6 +130,7 @@ import {
   removeBlock,
   removeSection,
   sectionOfBlock,
+  updateSection,
   touchDocument,
   updateBlock,
   type EmailBlock,
@@ -263,8 +266,15 @@ export function EditorShell({
   const selectedBlock = findBlock(allBlocks(document), selectedBlockId)
   const selectedLocation = locateBlockInDocument(document, selectedBlockId)
   const selectedIndex = selectedLocation?.index ?? -1
+  const selectedSection =
+    rightPanel === "section"
+      ? document.sections.find((section) => section.id === selectedSectionId)
+      : undefined
   const inspectorOpen =
-    rightPanel === "theme" || rightPanel === "settings" || Boolean(selectedBlock)
+    rightPanel === "theme" ||
+    rightPanel === "settings" ||
+    Boolean(selectedBlock) ||
+    Boolean(selectedSection)
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -986,6 +996,23 @@ export function EditorShell({
                     <CampaignSettingsPanel
                       document={document}
                       onUpdateDocument={updateDocument}
+                    />
+                  ) : selectedSection ? (
+                    <SectionInspector
+                      key={selectedSection.id}
+                      section={selectedSection}
+                      document={document}
+                      canDelete={document.sections.length > 1}
+                      onUpdate={(updater) =>
+                        updateDocument((current) => updateSection(current, selectedSection.id, updater))
+                      }
+                      onCustomise={() => updateDocument((current) => customiseLegacySection(current))}
+                      onDuplicate={() => handleDuplicateSection(selectedSection.id)}
+                      onDelete={() => handleRemoveSection(selectedSection.id)}
+                      onClose={() => {
+                        setSelectedSectionId("")
+                        setRightPanel(null)
+                      }}
                     />
                   ) : selectedBlock ? (
                     <BlockInspector

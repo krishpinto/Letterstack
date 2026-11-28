@@ -1286,7 +1286,7 @@ function BadgeBlockFields({
  * A colour override: swatch + hex field + Clear. Unset (undefined) means the
  * block follows the theme; `fallback` is what the swatch shows meanwhile.
  */
-function ColorField({
+export function ColorField({
   label,
   value,
   fallback,
