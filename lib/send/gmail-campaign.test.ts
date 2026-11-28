@@ -8,9 +8,14 @@ vi.mock("@/db/campaign-recipients", () => ({
 vi.mock("@/db/suppression", () => ({ isSuppressedForOrganization: vi.fn() }));
 vi.mock("@/db/connected-mailboxes", () => ({
   getMailbox: vi.fn(),
+  getMailboxSendUsage: vi.fn(),
   markMailboxError: vi.fn(),
   pauseMailboxUntil: vi.fn(),
   releaseMailboxQuota: vi.fn(),
+  tryReserveMailboxQuota: vi.fn(),
+}));
+vi.mock("./mailbox-cap", () => ({
+  mailboxCapFor: vi.fn(async () => ({ limit: 450, setBy: "provider" })),
 }));
 vi.mock("@/db/campaigns", () => ({ holdCampaign: vi.fn(), clearCampaignHold: vi.fn() }));
 vi.mock("@/lib/notifications/campaign-notifications", () => ({ notifyCampaignPaused: vi.fn() }));
@@ -38,7 +43,15 @@ import {
   returnCampaignRecipientToPending,
 } from "@/db/campaign-recipients";
 import { isSuppressedForOrganization } from "@/db/suppression";
-import { getMailbox, markMailboxError, pauseMailboxUntil } from "@/db/connected-mailboxes";
+import {
+  getMailbox,
+  getMailboxSendUsage,
+  markMailboxError,
+  pauseMailboxUntil,
+  releaseMailboxQuota,
+  tryReserveMailboxQuota,
+} from "@/db/connected-mailboxes";
+import { releaseSendQuota } from "@/db/organizations";
 import { clearCampaignHold, holdCampaign } from "@/db/campaigns";
 import { notifyCampaignPaused } from "@/lib/notifications/campaign-notifications";
 import { getValidAccessToken, MailboxReauthRequiredError } from "./gmail-auth";
@@ -93,6 +106,7 @@ beforeEach(() => {
   vi.mocked(getValidAccessToken).mockResolvedValue("token");
   vi.mocked(sendGmailMessage).mockResolvedValue("g1");
   vi.mocked(finishCampaignRecipient).mockResolvedValue(true);
+  vi.mocked(tryReserveMailboxQuota).mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -112,6 +126,65 @@ describe("sendGmailChunk", () => {
         body: expect.objectContaining({ offset: GMAIL_CHUNK_SIZE, campaignRecipientIds: ids }),
       }),
     );
+  });
+
+  it("paces the next chunk instead of starting it at once", async () => {
+    const before = Math.floor(Date.now() / 1000);
+
+    await run(payload);
+
+    const args = vi.mocked(publishQstashJSON).mock.calls[0][0] as { notBefore?: number };
+    // The fake clock moved by the run's own sleeps; the gap is on top.
+    expect(args.notBefore).toBeGreaterThanOrEqual(before + 45);
+  });
+
+  it("takes one place in the daily cap per send, at the plan-aware limit", async () => {
+    await run(payload);
+    expect(tryReserveMailboxQuota).toHaveBeenCalledTimes(GMAIL_CHUNK_SIZE);
+    expect(tryReserveMailboxQuota).toHaveBeenCalledWith("m1", 1, 450);
+  });
+
+  it("carries a campaign bigger than today's allowance over to the next window", async () => {
+    const windowStart = new Date(Date.now() - 60 * 60 * 1000);
+    vi.mocked(tryReserveMailboxQuota)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValue(false);
+    vi.mocked(getMailboxSendUsage).mockResolvedValue({ used: 450, windowStart });
+    const until = windowStart.getTime() + 24 * 60 * 60 * 1000;
+
+    const result = await run(payload);
+
+    expect(result).toMatchObject({ sent: 2, halt: { kind: "daily_cap", until, limit: 450 } });
+    expect(returnCampaignRecipientToPending).toHaveBeenCalledWith("r02");
+    expect(sendGmailMessage).toHaveBeenCalledTimes(2);
+    expect(holdCampaign).toHaveBeenCalledWith("c1", "daily_cap", new Date(until));
+    expect(publishQstashJSON).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deduplicationId: `c1-k1-g0-p${Math.floor(until / 1000)}`,
+        notBefore: Math.floor(until / 1000),
+        body: expect.objectContaining({ offset: 0 }),
+      }),
+    );
+    expect(notifyCampaignPaused).not.toHaveBeenCalled();
+  });
+
+  it("gives back the daily place of a row that Gmail stopped before it went", async () => {
+    vi.mocked(sendGmailMessage).mockRejectedValue(gmailError(429, "User-rate limit exceeded (Mail sending)"));
+
+    await run(payload);
+
+    expect(releaseMailboxQuota).toHaveBeenCalledWith("m1", 1);
+  });
+
+  it("does not take a daily place for a suppressed address", async () => {
+    vi.mocked(isSuppressedForOrganization).mockResolvedValueOnce(true).mockResolvedValue(false);
+
+    await run(payload);
+
+    expect(tryReserveMailboxQuota).toHaveBeenCalledTimes(GMAIL_CHUNK_SIZE - 1);
+    expect(releaseSendQuota).toHaveBeenCalledWith("org1", 1);
+    expect(releaseMailboxQuota).not.toHaveBeenCalled();
   });
 
   it("queues nothing after the last chunk", async () => {
@@ -235,7 +308,7 @@ describe("sendGmailChunk", () => {
 
   it("lifts a quota hold once the chunk can send again", async () => {
     await run(payload);
-    expect(clearCampaignHold).toHaveBeenCalledWith("c1", "quota");
+    expect(clearCampaignHold).toHaveBeenCalledWith("c1", ["quota", "daily_cap"]);
   });
 
   it("holds for reconnect when the mailbox was disconnected", async () => {

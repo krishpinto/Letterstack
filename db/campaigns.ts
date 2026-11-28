@@ -285,7 +285,12 @@ export async function markCampaignFailed(
   return rows.length > 0;
 }
 
-export type CampaignHoldReason = "reconnect" | "quota";
+/**
+ * reconnect: the Gmail account lost access. quota: Gmail's own sending
+ * limit. daily_cap: our daily cap for the account; the campaign is bigger
+ * than one day's allowance and carries on in the next window.
+ */
+export type CampaignHoldReason = "reconnect" | "quota" | "daily_cap";
 
 /**
  * Pause a sending campaign with a reason its owner can see. Returns whether
@@ -317,12 +322,16 @@ export async function holdCampaign(
   return false;
 }
 
-/** Lift a hold once sending picks up again. Only that reason is cleared. */
-export async function clearCampaignHold(id: string, reason: CampaignHoldReason): Promise<void> {
+/** Lift a hold once sending picks up again. Only those reasons are cleared. */
+export async function clearCampaignHold(
+  id: string,
+  reasons: CampaignHoldReason | CampaignHoldReason[],
+): Promise<void> {
+  const list = Array.isArray(reasons) ? reasons : [reasons];
   await db
     .update(campaigns)
     .set({ holdReason: null, holdUntil: null })
-    .where(and(eq(campaigns.id, id), eq(campaigns.holdReason, reason)));
+    .where(and(eq(campaigns.id, id), inArray(campaigns.holdReason, list)));
 }
 
 /**

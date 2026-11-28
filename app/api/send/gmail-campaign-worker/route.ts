@@ -39,7 +39,7 @@ export async function POST(request: Request) {
 
     console.log(
       `gmail-campaign-worker: chunk done - sent ${result.sent}, failed ${result.failed}, unrecorded ${result.unrecorded}` +
-        (result.halt ? ` (paused: ${result.halt.kind === "quota" ? "Gmail sending limit" : "mailbox needs reconnecting"})` : "") +
+        (result.halt ? ` (paused: ${result.halt.kind})` : "") +
         (result.continued ? " (next chunk queued)" : ""),
     );
     return NextResponse.json({ ok: true, ...result });

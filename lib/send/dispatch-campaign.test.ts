@@ -28,16 +28,6 @@ vi.mock("@/db/connected-mailboxes", () => ({
   releaseMailboxQuota: vi.fn(),
   tryReserveMailboxQuota: vi.fn(),
 }));
-vi.mock("./mailbox-cap", () => ({
-  mailboxCapFor: vi.fn(async () => ({ limit: 450, setBy: "provider" })),
-  mailboxAllowance: vi.fn(async () => ({
-    limit: 50,
-    setBy: "plan",
-    used: 45,
-    remaining: 5,
-    resetsAt: null,
-  })),
-}));
 vi.mock("@/lib/admin-notify", () => ({ notifyAdminsOfCampaignSend: vi.fn() }));
 vi.mock("@/db/sending-domains", () => ({ listVerifiedSendingDomains: vi.fn() }));
 vi.mock("@/db/shared-sender", () => ({
@@ -312,7 +302,8 @@ describe("failCampaign", () => {
 
     expect(failAllPendingForCampaign).toHaveBeenCalledWith("c1", "Gmail disconnected");
     expect(releaseSendQuota).toHaveBeenCalledWith("org1", 7);
-    expect(releaseMailboxQuota).toHaveBeenCalledWith("m1", 7);
+    // Pending Gmail rows never reserved the daily cap: nothing to give back.
+    expect(releaseMailboxQuota).not.toHaveBeenCalled();
   });
 
   it("lets Send now restart a failed campaign", async () => {
@@ -357,15 +348,17 @@ describe("sender checks", () => {
     expect(publishGmailRun).toHaveBeenCalledTimes(1);
   });
 
-  it("reserves against the plan-aware cap, and says what would raise it when refused", async () => {
+  it("starts a Gmail send of any size, reserving only the monthly allowance", async () => {
+    // The daily cap is taken one row at a time as the run sends, so a
+    // campaign bigger than today's allowance carries over instead of being
+    // refused here.
     vi.mocked(getCampaign).mockResolvedValue(gmailCampaign as never);
-    vi.mocked(tryReserveMailboxQuota).mockResolvedValue(false);
 
-    const refusal = dispatchCampaign("c1", "now", "u1");
-    await expect(refusal).rejects.toThrow(SendRefusedError);
-    await expect(refusal).rejects.toThrow("5 more in the next 24 hours (50 a day on the Free plan). Upgrade");
-    expect(tryReserveMailboxQuota).toHaveBeenCalledWith("m1", expect.any(Number), 450);
-    expect(tryReserveSendQuota).not.toHaveBeenCalled();
+    const result = await dispatchCampaign("c1", "now", "u1");
+
+    expect(result.outcome).toBe("started");
+    expect(tryReserveSendQuota).toHaveBeenCalledWith("org1", expect.any(Number));
+    expect(tryReserveMailboxQuota).not.toHaveBeenCalled();
   });
 
   it("refuses to start while Gmail has paused the mailbox", async () => {
