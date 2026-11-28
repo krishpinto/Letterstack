@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { getMailboxSendUsage, listMailboxesForUser } from "@/db/connected-mailboxes";
+import { listMailboxesForUser } from "@/db/connected-mailboxes";
+import { mailboxAllowance } from "@/lib/send/mailbox-cap";
 import { currentOrganizationId, currentUserId } from "@/lib/auth-helpers";
 
 export const runtime = "nodejs";
@@ -17,15 +18,18 @@ export async function GET() {
   const rows = await listMailboxesForUser(userId, organizationId);
   const mailboxes = await Promise.all(
     rows.map(async (row) => {
-      const usage = await getMailboxSendUsage(row.id);
+      const allowance = await mailboxAllowance(row);
       return {
         id: row.id,
         email: row.email,
         displayName: row.displayName,
         status: row.status,
         lastError: row.lastError,
-        dailyLimit: row.dailyLimit,
-        sentToday: usage.used,
+        // The cap in force: the plan's or the account's, whichever is lower.
+        dailyLimit: allowance.limit,
+        limitSetBy: allowance.setBy,
+        sentToday: allowance.used,
+        resetsAt: allowance.resetsAt,
         createdAt: row.createdAt,
       };
     }),

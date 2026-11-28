@@ -77,6 +77,18 @@ export function buildGmailConsentUrl(
   });
 }
 
+/**
+ * Whether a grant's scope string includes permission to send. Google's
+ * consent screen lets people untick individual permissions, so a grant can
+ * arrive with only the email address.
+ */
+export function grantAllowsSending(scope: string | null | undefined): boolean {
+  return (scope ?? "").split(/\s+/).includes(GMAIL_SEND_SCOPE);
+}
+
+export const MISSING_SEND_PERMISSION =
+  "LetterStack wasn't given permission to send email. Connect again and leave \"Send email on your behalf\" ticked.";
+
 export type GmailTokenGrant = {
   email: string;
   displayName: string | null;
@@ -100,6 +112,11 @@ export async function exchangeGmailCode(code: string): Promise<GmailTokenGrant> 
   if (!tokens.access_token) {
     throw new Error("Google didn't return an access token.");
   }
+  if (!grantAllowsSending(tokens.scope)) {
+    // Useless to us, so don't keep a live grant on their account either.
+    await client.revokeToken(tokens.refresh_token).catch(() => {});
+    throw new Error(MISSING_SEND_PERMISSION);
+  }
 
   client.setCredentials(tokens);
   const oauth2 = google.oauth2({ auth: client, version: "v2" });
@@ -114,7 +131,7 @@ export async function exchangeGmailCode(code: string): Promise<GmailTokenGrant> 
     refreshToken: tokens.refresh_token,
     accessToken: tokens.access_token,
     accessTokenExpiresAt: new Date(tokens.expiry_date ?? Date.now() + 55 * 60_000),
-    scope: tokens.scope ?? GMAIL_SEND_SCOPE,
+    scope: tokens.scope!,
   };
 }
 
@@ -135,8 +152,14 @@ const ACCESS_TOKEN_REFRESH_MARGIN_MS = 5 * 60_000;
  * `error` and throws MailboxReauthRequiredError so the caller can stop
  * cleanly rather than treat it as an ordinary send failure.
  */
-export async function getValidAccessToken(mailbox: ConnectedMailbox): Promise<string> {
+export async function getValidAccessToken(
+  mailbox: ConnectedMailbox,
+  // Skip the cached token: Gmail just answered 401 with it, which happens
+  // when access is revoked or the password changes while it is in date.
+  options: { forceRefresh?: boolean } = {},
+): Promise<string> {
   const stillFresh =
+    !options.forceRefresh &&
     mailbox.accessToken &&
     mailbox.accessTokenExpiresAt &&
     mailbox.accessTokenExpiresAt.getTime() - Date.now() > ACCESS_TOKEN_REFRESH_MARGIN_MS;

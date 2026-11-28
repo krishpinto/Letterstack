@@ -28,8 +28,8 @@ export async function POST(request: Request) {
 
     const result = await sendGmailChunk(payload);
 
-    // A reconnect halt leaves the rest "pending" on purpose; settling is
-    // still safe because pending rows keep the campaign open.
+    // A paused run leaves the rest "pending" on purpose; settling is still
+    // safe because pending rows keep the campaign open.
     if (payload.campaignId) {
       await settleCampaign(payload.campaignId);
       if ((await countSendingAmong(result.chunk)) > 0) {
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
 
     console.log(
       `gmail-campaign-worker: chunk done - sent ${result.sent}, failed ${result.failed}, unrecorded ${result.unrecorded}` +
-        (result.haltedForReconnect ? " (halted: mailbox needs reconnecting)" : "") +
+        (result.halt ? ` (paused: ${result.halt.kind === "quota" ? "Gmail sending limit" : "mailbox needs reconnecting"})` : "") +
         (result.continued ? " (next chunk queued)" : ""),
     );
     return NextResponse.json({ ok: true, ...result });

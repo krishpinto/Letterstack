@@ -31,9 +31,21 @@ type Mailbox = {
   displayName: string | null;
   status: "active" | "error" | "revoked";
   lastError: string | null;
+  /** The cap in force: the plan's or Gmail's, whichever is lower. */
   dailyLimit: number;
+  limitSetBy?: "plan" | "provider";
   sentToday: number;
+  /** When the 24-hour window ends. Null when nothing was sent in it. */
+  resetsAt?: string | null;
 };
+
+function formatResetTime(iso: string) {
+  return new Date(iso).toLocaleString(undefined, {
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
 
 /**
  * Self-fetching, same pattern as the admin panels elsewhere in the app —
@@ -198,9 +210,9 @@ export function GmailMailboxCard() {
                 {mailbox.status === "active" && (
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center justify-between text-xs text-muted-foreground">
-                      <span>Sent today</span>
-                      <span>
-                        {mailbox.sentToday} / {mailbox.dailyLimit}
+                      <span>Sent in the last 24 hours</span>
+                      <span className="tabular-nums">
+                        {mailbox.sentToday.toLocaleString()} / {mailbox.dailyLimit.toLocaleString()}
                       </span>
                     </div>
                     <Progress
@@ -210,6 +222,12 @@ export function GmailMailboxCard() {
                       )}
                       className="h-1.5"
                     />
+                    <p className="text-xs text-muted-foreground">
+                      {mailbox.limitSetBy === "plan"
+                        ? `The Free plan sends ${mailbox.dailyLimit.toLocaleString()} a day through Gmail. Paid plans go up to Gmail's own limit.`
+                        : `${mailbox.dailyLimit.toLocaleString()} a day keeps you just under Gmail's own limit, so your own mail still goes out.`}
+                      {mailbox.resetsAt && ` Full allowance again ${formatResetTime(mailbox.resetsAt)}.`}
+                    </p>
                   </div>
                 )}
 

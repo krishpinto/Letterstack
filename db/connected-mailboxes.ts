@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db } from "./client";
 import { connectedMailboxes } from "./schema";
 import { decryptSecret, encryptSecret } from "@/lib/crypto/secret-box";
+import { providerDailyCap } from "@/lib/send/gmail-limits";
 
 export type ConnectedMailbox = typeof connectedMailboxes.$inferSelect;
 
@@ -63,6 +64,7 @@ export async function upsertConnectedMailbox(input: {
       scope: input.scope,
       status: "active",
       lastError: null,
+      dailyLimit: providerDailyCap(input.email),
       quotaResetAt: new Date(),
     })
     .onConflictDoUpdate({
@@ -78,6 +80,7 @@ export async function upsertConnectedMailbox(input: {
         scope: input.scope,
         status: "active",
         lastError: null,
+        dailyLimit: providerDailyCap(input.email),
       },
     })
     .returning();
@@ -114,6 +117,19 @@ export async function markMailboxError(id: string, lastError: string) {
   await db
     .update(connectedMailboxes)
     .set({ status: "error", lastError })
+    .where(eq(connectedMailboxes.id, id));
+}
+
+/**
+ * Gmail refused a send for its sending limit: keep every campaign off this
+ * account until `until`. Never moves an existing pause earlier.
+ */
+export async function pauseMailboxUntil(id: string, until: Date) {
+  await db
+    .update(connectedMailboxes)
+    .set({
+      pausedUntil: sql`greatest(coalesce(${connectedMailboxes.pausedUntil}, ${until.toISOString()}::timestamptz), ${until.toISOString()}::timestamptz)`,
+    })
     .where(eq(connectedMailboxes.id, id));
 }
 
@@ -155,14 +171,17 @@ export async function deleteMailbox(id: string, userId: string): Promise<boolean
   return rows.length > 0;
 }
 
-// Reused fragment: the counter is windowed to the calendar day, and the
-// window has to roll over inside the same statement that reserves — same
-// reasoning as tryReserveSendQuota's monthly rollover in db/organizations.ts.
-const DAY_ROLLED_OVER = sql`(${connectedMailboxes.quotaResetAt} < date_trunc('day', now()))`;
+// Reused fragment: the counter covers a rolling 24-hour window, because
+// that is how Gmail counts its own limit. quota_reset_at is when the
+// current window started: the first send after the previous one ran out.
+// The window has to roll over inside the same statement that reserves,
+// for the same reason as tryReserveSendQuota's monthly rollover in
+// db/organizations.ts. See lib/send/gmail-limits.ts.
+const DAY_ROLLED_OVER = sql`(${connectedMailboxes.quotaResetAt} <= now() - interval '24 hours')`;
 const SENT_TODAY = sql`(CASE WHEN ${DAY_ROLLED_OVER} THEN 0 ELSE ${connectedMailboxes.sentToday} END)`;
 
 /**
- * Atomically reserve `count` sends against this mailbox's own daily cap —
+ * Atomically reserve `count` sends against this mailbox's daily cap —
  * separate from and in addition to the org's monthly plan quota
  * (tryReserveSendQuota in db/organizations.ts). Both have to be reserved
  * for a Gmail send: skipping this one would let a single connected mailbox
@@ -174,19 +193,21 @@ const SENT_TODAY = sql`(CASE WHEN ${DAY_ROLLED_OVER} THEN 0 ELSE ${connectedMail
 export async function tryReserveMailboxQuota(
   mailboxId: string,
   count: number,
+  /** The cap in force: mailboxCapFor() in lib/send/mailbox-cap.ts. */
+  limit: number,
 ): Promise<boolean> {
   if (count <= 0) return true;
   const [row] = await db
     .update(connectedMailboxes)
     .set({
       sentToday: sql`${SENT_TODAY} + ${count}`,
-      quotaResetAt: sql`(CASE WHEN ${DAY_ROLLED_OVER} THEN date_trunc('day', now()) ELSE ${connectedMailboxes.quotaResetAt} END)`,
+      quotaResetAt: sql`(CASE WHEN ${DAY_ROLLED_OVER} THEN now() ELSE ${connectedMailboxes.quotaResetAt} END)`,
     })
     .where(
       and(
         eq(connectedMailboxes.id, mailboxId),
         eq(connectedMailboxes.status, "active"),
-        sql`${SENT_TODAY} + ${count} <= ${connectedMailboxes.dailyLimit}`,
+        sql`${SENT_TODAY} + ${count} <= ${Math.floor(limit)}::int`,
       ),
     )
     .returning({ sentToday: connectedMailboxes.sentToday });
@@ -209,15 +230,19 @@ export async function releaseMailboxQuota(mailboxId: string, count: number): Pro
     .where(and(eq(connectedMailboxes.id, mailboxId), sql`not (${DAY_ROLLED_OVER})`));
 }
 
-/** Today's usage against the mailbox's cap, for the quota meter and refusal messages. */
+/**
+ * Sends in the current 24-hour window, and when that window started, for
+ * the quota meter and refusal messages. The cap itself depends on the plan:
+ * see mailboxCapFor() in lib/send/mailbox-cap.ts.
+ */
 export async function getMailboxSendUsage(mailboxId: string) {
   const [row] = await db
     .select({
       used: sql<number>`${SENT_TODAY}::int`,
-      limit: connectedMailboxes.dailyLimit,
+      windowStart: connectedMailboxes.quotaResetAt,
     })
     .from(connectedMailboxes)
     .where(eq(connectedMailboxes.id, mailboxId))
     .limit(1);
-  return { used: row?.used ?? 0, limit: row?.limit ?? 0 };
+  return { used: row?.used ?? 0, windowStart: row?.windowStart ?? new Date() };
 }

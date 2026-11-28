@@ -25,9 +25,18 @@ vi.mock("@/db/organizations", () => ({
 }));
 vi.mock("@/db/connected-mailboxes", () => ({
   getMailbox: vi.fn(),
-  getMailboxSendUsage: vi.fn(),
   releaseMailboxQuota: vi.fn(),
   tryReserveMailboxQuota: vi.fn(),
+}));
+vi.mock("./mailbox-cap", () => ({
+  mailboxCapFor: vi.fn(async () => ({ limit: 450, setBy: "provider" })),
+  mailboxAllowance: vi.fn(async () => ({
+    limit: 50,
+    setBy: "plan",
+    used: 45,
+    remaining: 5,
+    resetsAt: null,
+  })),
 }));
 vi.mock("@/lib/admin-notify", () => ({ notifyAdminsOfCampaignSend: vi.fn() }));
 vi.mock("@/db/sending-domains", () => ({ listVerifiedSendingDomains: vi.fn() }));
@@ -345,6 +354,46 @@ describe("sender checks", () => {
     const result = await dispatchCampaign("c1", "now", "u1");
 
     expect(result.outcome).toBe("started");
+    expect(publishGmailRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("reserves against the plan-aware cap, and says what would raise it when refused", async () => {
+    vi.mocked(getCampaign).mockResolvedValue(gmailCampaign as never);
+    vi.mocked(tryReserveMailboxQuota).mockResolvedValue(false);
+
+    const refusal = dispatchCampaign("c1", "now", "u1");
+    await expect(refusal).rejects.toThrow(SendRefusedError);
+    await expect(refusal).rejects.toThrow("5 more in the next 24 hours (50 a day on the Free plan). Upgrade");
+    expect(tryReserveMailboxQuota).toHaveBeenCalledWith("m1", expect.any(Number), 450);
+    expect(tryReserveSendQuota).not.toHaveBeenCalled();
+  });
+
+  it("refuses to start while Gmail has paused the mailbox", async () => {
+    vi.mocked(getCampaign).mockResolvedValue(gmailCampaign as never);
+    vi.mocked(getMailbox).mockResolvedValue({
+      ...mailbox,
+      pausedUntil: new Date("2099-01-01T18:30:00.000Z"),
+    } as never);
+
+    await expect(dispatchCampaign("c1", "now", "u1")).rejects.toThrow(
+      "Gmail paused sending from me@gmail.test until 1 Jan, 18:30 UTC",
+    );
+    expect(tryReserveMailboxQuota).not.toHaveBeenCalled();
+  });
+
+  it("lets a campaign held for reconnect resume once the mailbox is back", async () => {
+    vi.mocked(getCampaign).mockResolvedValue({
+      ...gmailCampaign,
+      status: "sending",
+      holdReason: "reconnect",
+    } as never);
+    vi.mocked(settleCampaign).mockResolvedValue({ inFlight: 0 } as never);
+    vi.mocked(recipientStatusCounts).mockResolvedValue({ pending: 3, sending: 0, sent: 2, failed: 0 });
+    vi.mocked(claimDispatchRound).mockResolvedValue(dispatchedAt);
+
+    const result = await resumeCampaign("c1", "u1");
+
+    expect(result.outcome).toBe("resumed");
     expect(publishGmailRun).toHaveBeenCalledTimes(1);
   });
 
