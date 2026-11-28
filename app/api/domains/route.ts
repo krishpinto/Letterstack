@@ -61,14 +61,73 @@ async function requireOrganization(level: "member" | "manager" = "member") {
   return { organization: result.organization! };
 }
 
-function domainEntry(status: DomainIdentityStatus) {
+/**
+ * Whether SES could tell us about the identity at all.
+ * - "found": the status fields are live.
+ * - "missing": SES has no identity for the domain (deleted by hand, or a row
+ *   that was never registered). It cannot send; the fix is to remove it and
+ *   add it again.
+ * - "unavailable": SES did not answer (timeout, throttling, outage). The
+ *   status is unknown, not bad.
+ */
+type IdentityState = "found" | "missing" | "unavailable";
+
+function domainEntry(status: DomainIdentityStatus, identity: IdentityState = "found") {
   return {
     domain: status.domain,
+    identity,
     dkimStatus: status.dkimStatus,
     mailFromStatus: status.mailFromStatus,
     readyToSend: status.readyToSend,
     records: status.records,
   };
+}
+
+function unknownStatus(domain: string, identity: Exclude<IdentityState, "found">) {
+  return domainEntry(
+    {
+      domain,
+      dkimStatus: identity === "missing" ? "NOT_FOUND" : "UNKNOWN",
+      mailFromStatus: identity === "missing" ? "NOT_FOUND" : "UNKNOWN",
+      readyToSend: false,
+      records: [],
+    },
+    identity,
+  );
+}
+
+type DomainRow = Awaited<ReturnType<typeof listSendingDomains>>[number];
+
+/**
+ * One domain's live state. Never throws: a domain SES can't describe is
+ * reported as that domain's own status, so one bad identity can't fail the
+ * whole list (and with it every page that reads /api/domains).
+ */
+async function domainStatus(organizationId: string, row: DomainRow) {
+  let status: DomainIdentityStatus;
+  try {
+    status = await getDomainIdentityStatus(row.domain);
+  } catch (err) {
+    if ((err as Error).name === "NotFoundException") {
+      // Gone from SES, so it can't send, whatever the row says.
+      if (row.verifiedAt) {
+        await setSendingDomainVerified(organizationId, row.domain, false).catch((e) =>
+          console.error(`GET /api/domains: un-verifying ${row.domain} failed`, e),
+        );
+      }
+      return unknownStatus(row.domain, "missing");
+    }
+    // Unknown, not failed: leave the stored verdict alone.
+    console.error(`GET /api/domains: SES status for ${row.domain} failed`, err);
+    return unknownStatus(row.domain, "unavailable");
+  }
+
+  // Keep the stored verdict in sync so the send path can trust it
+  // without calling SES on every campaign create.
+  if (status.readyToSend !== Boolean(row.verifiedAt)) {
+    await setSendingDomainVerified(organizationId, row.domain, status.readyToSend);
+  }
+  return domainEntry(status);
 }
 
 async function domainsPayload(organizationId: string) {
@@ -81,19 +140,7 @@ async function domainsPayload(organizationId: string) {
   const limit = await sendingDomainLimitFor(organizationId);
 
   const domains = await Promise.all(
-    rows.map(async (row) => {
-      const status = await getDomainIdentityStatus(row.domain);
-      // Keep the stored verdict in sync so the send path can trust it
-      // without calling SES on every campaign create.
-      if (status.readyToSend !== Boolean(row.verifiedAt)) {
-        await setSendingDomainVerified(
-          organizationId,
-          row.domain,
-          status.readyToSend,
-        );
-      }
-      return domainEntry(status);
-    }),
+    rows.map((row) => domainStatus(organizationId, row)),
   );
 
   return {
@@ -111,9 +158,11 @@ export async function GET() {
   try {
     return NextResponse.json(await domainsPayload(organization.id));
   } catch (err) {
+    // Per-domain SES failures are reported inside the payload; reaching here
+    // means the workspace's own rows couldn't be read.
     console.error("GET /api/domains failed", err);
     return NextResponse.json(
-      { ok: false, error: "Could not read domain status from SES." },
+      { ok: false, error: "Could not load your domains." },
       { status: 502 },
     );
   }

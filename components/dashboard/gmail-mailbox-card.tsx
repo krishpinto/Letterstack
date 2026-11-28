@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { confirmDialog } from "@/components/app-dialogs";
+import { errorMessage, fetchJson } from "@/lib/fetch-json";
 
 type Mailbox = {
   id: string;
@@ -45,17 +46,23 @@ export function GmailMailboxCard() {
   const searchParams = useSearchParams();
   const [mailboxes, setMailboxes] = useState<Mailbox[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // Set when the list couldn't be read; replaces the spinner with a retry.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [callbackNotice, setCallbackNotice] = useState<
     { status: "connected" | "error"; message?: string } | null
   >(null);
 
   const load = useCallback(async () => {
     try {
-      const response = await fetch("/api/senders/gmail/mailboxes");
-      const data = await response.json();
-      if (data.ok) setMailboxes(data.mailboxes);
-    } catch {
-      // keep the last snapshot
+      const data = await fetchJson<{ mailboxes: Mailbox[] }>(
+        "/api/senders/gmail/mailboxes",
+        { signal: AbortSignal.timeout(20_000) },
+      );
+      setMailboxes(data.mailboxes);
+      setLoadError(null);
+    } catch (err) {
+      // Keep the last snapshot if there is one; either way, say it failed.
+      setLoadError(errorMessage(err, "Could not load your Gmail account."));
     }
   }, []);
 
@@ -134,11 +141,34 @@ export function GmailMailboxCard() {
           </Alert>
         )}
 
+        {loadError && (
+          <Alert variant="destructive">
+            <AlertTriangleIcon />
+            <AlertTitle>Couldn&apos;t load your Gmail account</AlertTitle>
+            <AlertDescription>
+              <p>{loadError}</p>
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-2"
+                onClick={() => {
+                  setLoadError(null);
+                  void load();
+                }}
+              >
+                Try again
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+
         {mailboxes === null ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2Icon className="size-4 animate-spin" />
-            Loading…
-          </div>
+          loadError ? null : (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2Icon className="size-4 animate-spin" />
+              Loading…
+            </div>
+          )
         ) : mailboxes.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             Not connected yet. Only you can send through a Gmail account you

@@ -135,12 +135,20 @@ export async function registerDomainIdentity(
   return configureDomainIdentity(domain);
 }
 
+/**
+ * How long one status read may take. The SDK sets no timeout of its own, so
+ * a stalled connection to SES would otherwise hold the request open until the
+ * platform kills the function, and the page that asked would wait with it.
+ */
+const STATUS_TIMEOUT_MS = 8_000;
+
 /** Current SES verification state + the DNS records the owner must publish. */
 export async function getDomainIdentityStatus(
   domain: string,
 ): Promise<DomainIdentityStatus> {
   const identity = await ses().send(
     new GetEmailIdentityCommand({ EmailIdentity: domain }),
+    { abortSignal: AbortSignal.timeout(STATUS_TIMEOUT_MS) },
   );
 
   const dkimStatus = identity.DkimAttributes?.Status ?? "UNKNOWN";

@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangleIcon,
   CheckCircle2Icon,
   CopyIcon,
   GlobeIcon,
@@ -42,6 +43,10 @@ import {
 import { GmailMailboxCard } from "@/components/dashboard/gmail-mailbox-card";
 import { SharedAddressField } from "@/components/sending/shared-address-field";
 import { useCanManageWorkspace } from "@/components/protected-shell/workspace-role";
+import { errorMessage, fetchJson } from "@/lib/fetch-json";
+
+/** Past this, a load is reported as failed instead of spinning on. */
+const LOAD_TIMEOUT_MS = 20_000;
 
 type DnsRecord = {
   type: string;
@@ -54,6 +59,8 @@ type DnsRecord = {
 
 type ConnectedDomain = {
   domain: string;
+  /** Whether SES knows the identity; see GET /api/domains. */
+  identity?: "found" | "missing" | "unavailable";
   dkimStatus: string;
   mailFromStatus: string;
   readyToSend: boolean;
@@ -78,12 +85,19 @@ export default function DomainsPage() {
   const [domainInput, setDomainInput] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The first load failed, so there is no list to show: the Add domain card
+  // shows this with a retry instead of a spinner.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   // Connecting and disconnecting are owner/admin actions (the API answers 403
   // to members). Members still see status, records and re-check.
   const canManage = useCanManageWorkspace();
 
+  // Read inside load() without making it depend on state.
+  const hasList = useRef(false);
+
   const applyResponse = useCallback((data: DomainsState & { ok: boolean }) => {
+    hasList.current = true;
     setState({
       sharedFromEmail: data.sharedFromEmail,
       limit: data.limit,
@@ -93,18 +107,28 @@ export default function DomainsPage() {
 
   const load = useCallback(async () => {
     try {
-      const response = await fetch("/api/domains");
-      const data = await response.json();
-      if (data.ok) applyResponse(data);
-      else setError(data.error ?? "Could not load domain status.");
-    } catch {
-      setError("Could not reach the server.");
+      const data = await fetchJson<DomainsState & { ok: boolean }>("/api/domains", {
+        signal: AbortSignal.timeout(LOAD_TIMEOUT_MS),
+      });
+      applyResponse(data);
+      setLoadError(null);
+    } catch (err) {
+      const message = errorMessage(err, "Could not load your domains.");
+      // With a list already on screen (a re-check), keep it and say what
+      // failed; with nothing loaded yet, the card shows the error + retry.
+      if (hasList.current) setError(message);
+      else setLoadError(message);
     }
   }, [applyResponse]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function retryLoad() {
+    setLoadError(null);
+    await load();
+  }
 
   async function connect() {
     setBusy("connect");
@@ -189,7 +213,7 @@ export default function DomainsPage() {
     void copyText(`all-${entry.domain}`, text);
   }
 
-  const loading = state === null && !error;
+  const loading = state === null && !loadError;
   const domains = state?.domains ?? [];
   const atLimit = state !== null && domains.length >= state.limit;
 
@@ -214,7 +238,9 @@ export default function DomainsPage() {
               <div>
                 <CardTitle>Add domain</CardTitle>
                 <CardDescription>
-                  {!canManage
+                  {loadError && !state
+                    ? "Connect a domain you own to send branded campaign email."
+                    : !canManage
                     ? "Only workspace owners and admins can connect or disconnect domains. Ask one of them to add yours."
                     : atLimit
                       ? `You've connected ${state?.limit} domains — disconnect one to add another.`
@@ -222,9 +248,26 @@ export default function DomainsPage() {
                 </CardDescription>
               </div>
             </CardHeader>
-            {(loading || canManage) && (
+            {(loading || loadError || canManage) && (
               <CardContent>
-                {loading ? (
+                {loadError && !state ? (
+                  <Alert variant="destructive">
+                    <AlertTriangleIcon />
+                    <AlertTitle>Couldn&apos;t load your domains</AlertTitle>
+                    <AlertDescription>
+                      <p>{loadError}</p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="mt-2"
+                        onClick={() => void retryLoad()}
+                      >
+                        <RefreshCwIcon data-icon="inline-start" />
+                        Try again
+                      </Button>
+                    </AlertDescription>
+                  </Alert>
+                ) : loading ? (
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Loader2Icon className="size-4 animate-spin" />
                     Loading domains…
@@ -278,18 +321,45 @@ export default function DomainsPage() {
                 <div>
                   <CardTitle>{entry.domain}</CardTitle>
                   <CardDescription>
-                    {entry.readyToSend
-                      ? "Verified — campaigns can send from this domain."
-                      : "Add the DNS records below at your domain provider, then check verification."}
+                    {entry.identity === "missing"
+                      ? "Not found in SES, so campaigns can't send from it."
+                      : entry.identity === "unavailable"
+                        ? "Couldn't check this domain with our email provider just now."
+                        : entry.readyToSend
+                          ? "Verified — campaigns can send from this domain."
+                          : "Add the DNS records below at your domain provider, then check verification."}
                   </CardDescription>
                 </div>
-                {entry.readyToSend ? (
+                {entry.identity === "missing" ? (
+                  <Badge variant="destructive">Not found in SES</Badge>
+                ) : entry.identity === "unavailable" ? (
+                  <Badge variant="outline">Status unknown</Badge>
+                ) : entry.readyToSend ? (
                   <Badge>Verified</Badge>
                 ) : (
                   <Badge variant="outline">Pending</Badge>
                 )}
               </CardHeader>
 
+              {entry.identity === "missing" || entry.identity === "unavailable" ? (
+              <CardContent>
+                <Alert variant={entry.identity === "missing" ? "destructive" : "default"}>
+                  <AlertTriangleIcon />
+                  <AlertTitle>
+                    {entry.identity === "missing"
+                      ? "Not found in SES: re-add or remove"
+                      : "Status unavailable"}
+                  </AlertTitle>
+                  <AlertDescription>
+                    {entry.identity === "missing"
+                      ? canManage
+                        ? `Our email provider has no record of ${entry.domain}. Disconnect it, then add it again to get fresh DNS records.`
+                        : `Our email provider has no record of ${entry.domain}. Ask a workspace owner or admin to disconnect it and add it again.`
+                      : "Your other domains are unaffected. Use Check verification to try again."}
+                  </AlertDescription>
+                </Alert>
+              </CardContent>
+              ) : (
               <CardContent className="flex flex-col gap-6">
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="rounded-xl border border-border bg-muted/30 p-3">
@@ -433,10 +503,11 @@ export default function DomainsPage() {
                   </div>
                 )}
               </CardContent>
+              )}
 
               <CardFooter className="justify-between gap-3">
                 <div className="flex gap-2">
-                  {!entry.readyToSend && (
+                  {!entry.readyToSend && entry.records.length > 0 && (
                     <Button
                       variant="outline"
                       onClick={() => copyAllRecords(entry)}
