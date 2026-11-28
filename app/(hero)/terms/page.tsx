@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "The agreement between you and LetterStack: what you can send, what we owe you, plans and billing, and how either side can end it.",
 };
 
-const UPDATED = "28 August 2026";
+const UPDATED = "28 November 2026";
 
 // Where legal questions go. Set NEXT_PUBLIC_CONTACT_EMAIL per deployment.
 const CONTACT_EMAIL =
@@ -181,7 +181,7 @@ const SECTIONS: LegalSection[] = [
     heading: "Limitation of liability",
     blocks: [
       "To the fullest extent the law allows, neither party is liable for indirect, incidental, special, consequential or punitive damages, or for lost profits, lost revenue, lost business or lost data, however caused.",
-      "Our total aggregate liability arising out of or relating to this agreement, for all claims combined, is limited to the greater of the fees you actually paid us in the 12 months before the event giving rise to the claim, or ₹5,000.",
+      "Our total aggregate liability arising out of or relating to this agreement, for all claims combined, is limited to the subscription fees you actually paid us in the 12 months before the event giving rise to the claim. If you paid us nothing in that period, our liability is nil.",
       "This limit reflects what the service costs. If it is not an acceptable allocation of risk for your use case, LetterStack is not the right tool for that use case, and you should not use it for it.",
     ],
   },
