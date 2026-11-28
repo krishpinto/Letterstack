@@ -261,10 +261,21 @@ function withNormalizedUrls(document: EmailDocument): EmailDocument {
   return { ...document, blocks };
 }
 
-/** A column's share of its row, as a percentage with one decimal. */
-function columnPercent(block: ColumnsBlock, column: ColumnsBlock["columns"][number]): number {
+/**
+ * A column's width as a percentage of the row, with one decimal, after the
+ * gaps between columns. The gap cells keep a fixed pixel width, so the
+ * column percentages have to leave room for them: when the percentages add
+ * up to 100%, the table squeezes every gap to the width of its &nbsp;.
+ */
+function columnPercent(
+  block: ColumnsBlock,
+  column: ColumnsBlock["columns"][number],
+  document: EmailDocument,
+): number {
   const total = block.columns.reduce((sum, c) => sum + (c.width || 1), 0) || 1;
-  return Math.round(((column.width || 1) / total) * 1000) / 10;
+  const row = contentWidth(document);
+  const cells = Math.max(0, row - block.gap * Math.max(0, block.columns.length - 1));
+  return Math.round(((cells * (column.width || 1)) / total / row) * 1000) / 10;
 }
 
 function hasUnequalWidths(block: ColumnsBlock): boolean {
@@ -293,9 +304,19 @@ function mobileRules(document: EmailDocument): string {
     rules.add(".ls-col.ls-card-text { padding:0 !important; }");
   }
   for (const block of document.blocks) {
-    if (block.type === "columns" && block.mobile === "row" && hasUnequalWidths(block)) {
+    if (block.type !== "columns") continue;
+    if (block.gap > 0) {
+      // Stacked columns keep their gap as vertical space (the cell's own
+      // height); a row that stays side by side keeps it as a cell.
+      rules.add(
+        block.mobile === "row"
+          ? ".ls-gap.ls-cgap-row { display:table-cell !important; }"
+          : ".ls-gap.ls-cgap { display:block !important; width:auto !important; }",
+      );
+    }
+    if (block.mobile === "row" && hasUnequalWidths(block)) {
       for (const column of block.columns) {
-        const percent = columnPercent(block, column);
+        const percent = columnPercent(block, column, document);
         rules.add(`.ls-col.ls-row.${rowWidthClass(percent)} { width:${percent}% !important; }`);
       }
     }
@@ -695,7 +716,7 @@ function renderColumnsBlock(block: ColumnsBlock, document: EmailDocument): strin
   const pinWidths = block.mobile === "row" && hasUnequalWidths(block);
   const colClassFor = (column: ColumnsBlock["columns"][number]) =>
     block.mobile === "row"
-      ? `ls-col ls-row${pinWidths ? ` ${rowWidthClass(columnPercent(block, column))}` : ""}`
+      ? `ls-col ls-row${pinWidths ? ` ${rowWidthClass(columnPercent(block, column, document))}` : ""}`
       : "ls-col";
   const ff = document.settings.fontFamily;
   // The block's own text colour, as the canvas shows it.
@@ -717,7 +738,7 @@ function renderColumnsBlock(block: ColumnsBlock, document: EmailDocument): strin
 
   const cells = ordered
     .map((column) => {
-      const widthPct = Math.round(((column.width || 1) / total) * 1000) / 10;
+      const widthPct = columnPercent(block, column, document);
       // A numeric width for Outlook, which ignores width:100% on images and
       // would show them at natural size: the column's share of the row,
       // less the gaps, the cell padding and the border.
@@ -756,7 +777,9 @@ function renderColumnsBlock(block: ColumnsBlock, document: EmailDocument): strin
                     </td>`;
     })
     .join(
-      `<td class="ls-gap" width="${block.gap}" style="width:${block.gap}px;font-size:1px;line-height:1px;">&nbsp;</td>`,
+      block.gap > 0
+        ? `<td class="ls-gap ${block.mobile === "row" ? "ls-cgap-row" : "ls-cgap"}" width="${block.gap}" style="width:${block.gap}px;height:${block.gap}px;font-size:1px;line-height:1px;">&nbsp;</td>`
+        : `<td class="ls-gap" width="0" style="width:0px;font-size:1px;line-height:1px;">&nbsp;</td>`,
     );
 
   return `
