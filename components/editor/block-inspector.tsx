@@ -925,6 +925,20 @@ function ColumnsBlockFields({
       )}
 
       <Field>
+        <FieldLabel>Labels</FieldLabel>
+        <OptionToggle
+          ariaLabel="Label size"
+          value={block.eyebrowSize ?? "small"}
+          onChange={(v) => set({ eyebrowSize: v === "small" ? undefined : "label" })}
+          options={[
+            { value: "small", label: "Small" },
+            { value: "label", label: "Large" },
+          ]}
+        />
+        <FieldDescription>The small capitals above each cell's heading.</FieldDescription>
+      </Field>
+
+      <Field>
         <FieldLabel>Vertical alignment</FieldLabel>
         <OptionToggle
           ariaLabel="Vertical alignment"

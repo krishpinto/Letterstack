@@ -19,7 +19,7 @@ import {
   type EmailSection,
 } from "./document";
 import { estimateSentBytes, htmlBytes } from "./size";
-import { PREBUILT_TEMPLATES } from "./templates";
+import { LEGACY_TEMPLATES } from "./templates";
 
 let ids = 0;
 function section(patch: Partial<EmailSection> = {}): EmailSection {
@@ -306,7 +306,7 @@ describe("size", () => {
 });
 
 describe("customising a migrated email", () => {
-  it.each(PREBUILT_TEMPLATES.map((t) => [t.id, t.build] as const))(
+  it.each(LEGACY_TEMPLATES.map((t) => [t.id, t.build] as const))(
     "%s keeps every block and the unsubscribe line",
     (_, build) => {
       const legacy = build();

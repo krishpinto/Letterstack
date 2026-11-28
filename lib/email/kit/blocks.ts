@@ -186,6 +186,7 @@ export function columns(
     mobile?: ColumnsBlock["mobile"];
     valign?: ColumnsBlock["valign"];
     color?: string;
+    eyebrowSize?: ColumnsBlock["eyebrowSize"];
   } = {},
 ): ColumnsBlock {
   return {
@@ -201,6 +202,7 @@ export function columns(
     mobile: opts.mobile ?? "stack",
     cellPadding: opts.padding ?? 0,
     ...(opts.color ? { textColor: opts.color } : {}),
+    ...(opts.eyebrowSize ? { eyebrowSize: opts.eyebrowSize } : {}),
   };
 }
 
