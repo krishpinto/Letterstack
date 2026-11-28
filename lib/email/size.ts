@@ -4,8 +4,15 @@
 // at send time link tracking lengthens every link.
 
 export const GMAIL_CLIP_BYTES = 102 * 1024;
-/** Warn from here: tracked links and merge fields add to the sent size. */
-export const GMAIL_CLIP_WARN_BYTES = 90 * 1024;
+/** Warn from here, on the estimated sent size. */
+export const GMAIL_CLIP_WARN_BYTES = 80 * 1024;
+/** Say Gmail may cut the email off from here: a margin under the real clip. */
+export const GMAIL_CLIP_RISK_BYTES = 100 * 1024;
+/**
+ * What click tracking adds per link: SES rewrites every link (except
+ * ses:no-track ones) into a much longer redirect URL. A generous average.
+ */
+export const TRACKED_LINK_BYTES = 300;
 
 export const GMAIL_CLIP_MESSAGE = "Gmail may cut off the end of this email";
 
@@ -16,9 +23,21 @@ export function htmlBytes(html: string): number {
 }
 
 export function gmailClipRisk(bytes: number): GmailClipRisk {
-  if (bytes > GMAIL_CLIP_BYTES) return "over";
+  if (bytes >= GMAIL_CLIP_RISK_BYTES) return "over";
   if (bytes >= GMAIL_CLIP_WARN_BYTES) return "near";
   return "ok";
+}
+
+/** Links click tracking will rewrite: every http(s) href on a link not marked ses:no-track. */
+export function trackedLinkCount(html: string): number {
+  return (html.match(/<a\s[^>]*>/gi) ?? []).filter(
+    (tag) => /\shref="https?:/i.test(tag) && !/\sses:no-track(?=[\s>=])/i.test(tag),
+  ).length;
+}
+
+/** About what Gmail receives: the compiled HTML plus what tracking adds to each link. */
+export function estimateSentBytes(html: string): number {
+  return htmlBytes(html) + trackedLinkCount(html) * TRACKED_LINK_BYTES;
 }
 
 /** "34 KB", one decimal under 10 KB. */

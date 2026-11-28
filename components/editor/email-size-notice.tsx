@@ -9,13 +9,14 @@ import type { EmailDocument } from "@/lib/email/document";
 import {
   GMAIL_CLIP_BYTES,
   GMAIL_CLIP_MESSAGE,
+  estimateSentBytes,
   formatKb,
   gmailClipRisk,
-  htmlBytes,
 } from "@/lib/email/size";
 
 /**
- * The compiled HTML size, recomputed shortly after the document stops
+ * About what Gmail receives: the compiled HTML plus what click tracking adds
+ * to each link (see estimateSentBytes), recomputed shortly after the document stops
  * changing (compiling runs the sanitizer over every block, so not on every
  * keystroke). Null until the first compile.
  */
@@ -24,7 +25,7 @@ export function useCompiledSize(document: EmailDocument, delayMs = 700): number 
   React.useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
-        setBytes(htmlBytes(compileEmailDocument(document).html));
+        setBytes(estimateSentBytes(compileEmailDocument(document).html));
       } catch {
         // A document mid-edit that cannot compile has no size to report.
       }
@@ -55,8 +56,8 @@ export function EmailSizeNotice({ bytes }: { bytes: number | null }) {
       <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} className="mt-px size-4 shrink-0" />
       <span>
         <span className="font-semibold">{GMAIL_CLIP_MESSAGE}.</span>{" "}
-        It is {formatKb(bytes)}; Gmail clips at about {formatKb(GMAIL_CLIP_BYTES)}, and link
-        tracking adds more when it sends. Remove a block or a large raw-HTML section.
+        With link tracking it is about {formatKb(bytes)}; Gmail clips at about{" "}
+        {formatKb(GMAIL_CLIP_BYTES)}. Remove a block, a section or a large raw-HTML block.
       </span>
     </div>
   );
