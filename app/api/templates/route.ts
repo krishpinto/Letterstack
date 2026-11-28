@@ -4,14 +4,18 @@ import { db } from "@/db/client";
 import { uniqueTemplateName } from "@/db/email-templates";
 import { emailTemplates } from "@/db/schema";
 import { currentOrganizationId } from "@/lib/auth-helpers";
-import { isEmailDocument, type EmailDocument } from "@/lib/email/document";
+import {
+  isEmailDocument,
+  toStoredDocument,
+  type StoredEmailDocument,
+} from "@/lib/email/document";
 import { sanitizeEmailDocument } from "@/lib/email/sanitize";
 
 export const runtime = "nodejs";
 
 type TemplateBody = {
   name?: unknown;
-  document?: EmailDocument;
+  document?: StoredEmailDocument;
 };
 
 function errorMessage(error: unknown) {
@@ -65,7 +69,7 @@ export async function POST(request: Request) {
         subject: document?.subject || "",
         fromName: document?.fromName || "",
         fromEmail: document?.fromEmail || "",
-        document,
+        document: document ? toStoredDocument(document) : undefined,
       })
       .returning();
 

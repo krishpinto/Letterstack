@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "./client";
 import { campaigns, organizationMembers } from "./schema";
-import type { EmailDocument } from "@/lib/email/document";
+import { toStoredDocument, type EmailDocument } from "@/lib/email/document";
 
 export async function createCampaign(
   userId: string,
@@ -28,7 +28,8 @@ export async function createCampaign(
       subject: input.subject,
       fromName: input.fromName,
       fromEmail: input.fromEmail,
-      document: input.document,
+      // Written in its stored shape: v1 unless it uses sections.
+      document: input.document ? toStoredDocument(input.document) : undefined,
       htmlSnapshot: input.html,
       textSnapshot: input.text,
       status: "draft",
@@ -70,7 +71,7 @@ export async function updateCampaignDraft(
       ...(input.replyTo !== undefined ? { replyTo: input.replyTo } : {}),
       ...(input.senderType !== undefined ? { senderType: input.senderType } : {}),
       ...(input.mailboxId !== undefined ? { mailboxId: input.mailboxId } : {}),
-      document: input.document,
+      document: toStoredDocument(input.document),
       htmlSnapshot: input.html,
       textSnapshot: input.text,
     })

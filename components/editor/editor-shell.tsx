@@ -104,19 +104,22 @@ import {
   SidebarProvider,
 } from "@/components/ui/sidebar"
 import {
+  allBlocks,
   createBlock,
   duplicateBlock,
   findBlock,
   initialEmailDocument,
   insertBlockAtIndex,
   isEmailDocument,
-  locateBlock,
+  locateBlockInDocument,
+  normalizeDocument,
   reorderBlocks,
   removeBlock,
   touchDocument,
   updateBlock,
   type EmailBlock,
   type EmailDocument,
+  type StoredEmailDocument,
 } from "@/lib/email/document"
 import { compileEmailDocument } from "@/lib/email/compiler"
 import {
@@ -129,6 +132,14 @@ import { cn } from "@/lib/utils"
 type EditorView = "editor" | "html" | "preview"
 
 type PreviewViewport = "desktop" | "mobile"
+
+/**
+ * The section the canvas edits. Until the canvas shows sections, every
+ * document has exactly one (its legacy section), and this is it.
+ */
+function rootSection(document: EmailDocument) {
+  return document.sections[0]
+}
 
 // One identity for the canvas's unused column callbacks, so they never make
 // memoized blocks re-render.
@@ -189,7 +200,8 @@ export function EditorShell({
   readOnly = false,
   banner,
 }: {
-  initialDocument?: EmailDocument
+  /** Either version; the editor normalizes it to v2 once, on mount. */
+  initialDocument?: StoredEmailDocument
   /**
    * Persists the document. Must reject when the save did not land (throw a
    * SaveError from lib/editor/save-queue to say why); the editor only treats
@@ -221,8 +233,10 @@ export function EditorShell({
   banner?: React.ReactNode
 } = {}) {
   const router = useRouter()
-  const [document, setDocument] =
-    React.useState<EmailDocument>(() => initialDocument ?? initialEmailDocument)
+  const [startDocument] = React.useState<EmailDocument>(() =>
+    initialDocument ? normalizeDocument(initialDocument) : initialEmailDocument
+  )
+  const [document, setDocument] = React.useState<EmailDocument>(startDocument)
   const [selectedBlockId, setSelectedBlockId] = React.useState<string>("")
   const [rightPanel, setRightPanel] = React.useState<"block" | "theme" | "settings" | null>(null)
   const [activeDrag, setActiveDrag] = React.useState<ActiveDrag | null>(null)
@@ -239,8 +253,8 @@ export function EditorShell({
   const [pasteOpen, setPasteOpen] = React.useState(false)
   const [pasteJsonText, setPasteJsonText] = React.useState("")
 
-  const selectedBlock = findBlock(document.blocks, selectedBlockId)
-  const selectedLocation = locateBlock(document.blocks, selectedBlockId)
+  const selectedBlock = findBlock(allBlocks(document), selectedBlockId)
+  const selectedLocation = locateBlockInDocument(document, selectedBlockId)
   const selectedIndex = selectedLocation?.index ?? -1
   const inspectorOpen =
     rightPanel === "theme" || rightPanel === "settings" || Boolean(selectedBlock)
@@ -301,7 +315,7 @@ export function EditorShell({
 
   const [saveQueue] = React.useState(() => {
     let lastStatus: SaveQueueState["status"] = "idle"
-    return createSaveQueue<EmailDocument>(initialDocument ?? initialEmailDocument, {
+    return createSaveQueue<EmailDocument>(startDocument, {
       delayMs: AUTOSAVE_DELAY_MS,
       // The page's onSave is the only store. This used to write every
       // document, campaigns included, into one global localStorage key that
@@ -500,8 +514,10 @@ export function EditorShell({
     try {
       const parsed = JSON.parse(pasteJsonText)
       if (isEmailDocument(parsed)) {
-        // Through updateDocument so a bad paste is one Ctrl+Z away from undone.
-        updateDocument(() => parsed)
+        // Normalized like every other way a document comes in: either
+        // version, with defaults for fields it lacks. Through updateDocument
+        // so a bad paste is one Ctrl+Z away from undone.
+        updateDocument(() => normalizeDocument(parsed))
         setPasteOpen(false)
         setPasteJsonText("")
       } else {
@@ -577,9 +593,10 @@ export function EditorShell({
   const addBlock = React.useCallback(
     (type: EmailBlock["type"]) => {
       const block = createBlock(type)
-      updateDocument((current) =>
-        touchDocument({ ...current, blocks: [...current.blocks, block] })
-      )
+      updateDocument((current) => {
+        const root = rootSection(current)
+        return insertBlockAtIndex(current, root.id, root.blocks.length, block)
+      })
       setSelectedBlockId(block.id)
       setRightPanel("block")
     },
@@ -588,8 +605,8 @@ export function EditorShell({
 
   const columnBlocks = React.useCallback(
     (containerId: string): EmailBlock[] => {
-      if (containerId === CANVAS_ROOT_CONTAINER) return document.blocks
-      for (const block of document.blocks) {
+      if (containerId === CANVAS_ROOT_CONTAINER) return rootSection(document).blocks
+      for (const block of allBlocks(document)) {
         if (block.type === "columns") {
           const column = block.columns.find((item) => item.id === containerId)
           if (column) return column.blocks
@@ -597,7 +614,7 @@ export function EditorShell({
       }
       return []
     },
-    [document.blocks]
+    [document]
   )
 
   const collisionDetection = React.useCallback<CollisionDetection>((args) => {
@@ -612,7 +629,7 @@ export function EditorShell({
       const overData = (over.data.current ?? {}) as DragData
 
       if (over.id === CANVAS_ROOT_CONTAINER) {
-        return { containerId: CANVAS_ROOT_CONTAINER, index: document.blocks.length }
+        return { containerId: CANVAS_ROOT_CONTAINER, index: rootSection(document).blocks.length }
       }
       if (overData.kind === "block" && overData.containerId) {
         const list = columnBlocks(overData.containerId)
@@ -629,12 +646,12 @@ export function EditorShell({
       }
       return null
     },
-    [columnBlocks, document.blocks.length]
+    [columnBlocks, document]
   )
 
   const moveBlockTo = React.useCallback(
     (blockId: string, sourceContainer: string, target: InsertTarget) => {
-      const moving = findBlock(document.blocks, blockId)
+      const moving = findBlock(allBlocks(document), blockId)
       if (!moving) return
       if (moving.type === "columns" && target.containerId !== CANVAS_ROOT_CONTAINER) {
         return
@@ -656,10 +673,10 @@ export function EditorShell({
 
       updateDocument((current) => {
         const detached = removeBlock(current, blockId)
-        return insertBlockAtIndex(detached, insertIndex, moving)
+        return insertBlockAtIndex(detached, rootSection(detached).id, insertIndex, moving)
       })
     },
-    [columnBlocks, document.blocks, updateDocument]
+    [columnBlocks, document, updateDocument]
   )
 
   const handleDragStart = React.useCallback(
@@ -669,7 +686,7 @@ export function EditorShell({
         setActiveDrag({ kind: "palette", blockType: data.blockType })
         return
       }
-      const block = findBlock(document.blocks, String(event.active.id))
+      const block = findBlock(allBlocks(document), String(event.active.id))
       if (block) {
         setActiveDrag({
           kind: "block",
@@ -678,7 +695,7 @@ export function EditorShell({
         })
       }
     },
-    [document.blocks, document.settings.maxWidth]
+    [document]
   )
 
   const handleDragOver = React.useCallback(
@@ -698,7 +715,9 @@ export function EditorShell({
       if (data.kind === "palette" && data.blockType && target) {
         if (!(data.blockType === "columns" && target.containerId !== CANVAS_ROOT_CONTAINER)) {
           const block = createBlock(data.blockType)
-          updateDocument((current) => insertBlockAtIndex(current, target.index, block))
+          updateDocument((current) =>
+            insertBlockAtIndex(current, rootSection(current).id, target.index, block)
+          )
           setSelectedBlockId(block.id)
           setRightPanel("block")
         }
@@ -754,7 +773,7 @@ export function EditorShell({
   )
   const handleReorderTop = React.useCallback(
     (from: number, to: number) =>
-      updateDocument((current) => reorderBlocks(current, from, to)),
+      updateDocument((current) => reorderBlocks(current, rootSection(current).id, from, to)),
     [updateDocument]
   )
 
@@ -901,16 +920,30 @@ export function EditorShell({
                         setRightPanel(null)
                       }}
                       onMoveUp={() => {
-                        if (selectedIndex > 0) {
+                        if (selectedLocation && selectedIndex > 0) {
                           updateDocument((current) =>
-                            reorderBlocks(current, selectedIndex, selectedIndex - 1)
+                            reorderBlocks(
+                              current,
+                              selectedLocation.sectionId,
+                              selectedIndex,
+                              selectedIndex - 1
+                            )
                           )
                         }
                       }}
                       onMoveDown={() => {
-                        if (selectedIndex >= 0 && selectedIndex < document.blocks.length - 1) {
+                        if (
+                          selectedLocation &&
+                          selectedIndex >= 0 &&
+                          selectedIndex < selectedLocation.siblings.length - 1
+                        ) {
                           updateDocument((current) =>
-                            reorderBlocks(current, selectedIndex, selectedIndex + 1)
+                            reorderBlocks(
+                              current,
+                              selectedLocation.sectionId,
+                              selectedIndex,
+                              selectedIndex + 1
+                            )
                           )
                         }
                       }}
@@ -1686,7 +1719,7 @@ function EmailCanvas({
   useWebFonts([
     document.settings.fontFamily,
     document.settings.headingFontFamily,
-    ...document.blocks.map((block) => (block.type === "heading" ? block.fontFamily : undefined)),
+    ...allBlocks(document).map((block) => (block.type === "heading" ? block.fontFamily : undefined)),
   ])
   const compiledBytes = useCompiledSize(document)
   return (

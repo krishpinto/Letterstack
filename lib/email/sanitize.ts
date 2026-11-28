@@ -17,12 +17,18 @@
 
 import DOMPurify from "isomorphic-dompurify";
 import {
+  LEGACY_SECTION_ID,
   initialEmailDocument,
+  upgradeDocument,
   type ColumnContent,
   type EmailBlock,
   type EmailDocument,
   type EmailDocumentSettings,
+  type EmailSection,
+  type SectionMobile,
+  type Sides,
   type SocialLink,
+  type StoredEmailDocument,
 } from "./document";
 import { sanitizeTypeScale } from "./typography";
 
@@ -336,6 +342,7 @@ function sanitizeSettings(raw: unknown): EmailDocumentSettings {
   // a scale keeps compiling with the classic sizes.
   settings.typeScale = sanitizeTypeScale(input.typeScale);
   settings.headingFontFamily = safeFontFamily(input.headingFontFamily);
+  settings.sectionGap = optionalNumber(input.sectionGap, 0, 120);
   settings.shadowEnabled =
     typeof input.shadowEnabled === "boolean"
       ? input.shadowEnabled
@@ -575,15 +582,121 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
   }
 }
 
+function sanitizeBlocks(raw: unknown): EmailBlock[] {
+  // sanitizeBlock() drops every type it does not know, which includes
+  // "section": a section can never end up inside a block list.
+  return Array.isArray(raw)
+    ? raw.map(sanitizeBlock).filter((b): b is EmailBlock => b !== null)
+    : [];
+}
+
+const ZERO_SIDES: Sides = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/** Four paddings in px, each clamped to 0–120. */
+function sanitizeSides(raw: unknown, fallback: Sides = ZERO_SIDES): Sides {
+  const sides = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return {
+    top: safeNumber(sides.top, fallback.top, 0, 120),
+    right: safeNumber(sides.right, fallback.right, 0, 120),
+    bottom: safeNumber(sides.bottom, fallback.bottom, 0, 120),
+    left: safeNumber(sides.left, fallback.left, 0, 120),
+  };
+}
+
+function sanitizeSectionMobile(raw: unknown): SectionMobile {
+  const mobile = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const scale = Number(mobile.headingScale);
+  return {
+    visibility: oneOf(mobile.visibility, ["all", "desktop", "mobile"] as const, "all"),
+    padding: mobile.padding === undefined ? undefined : sanitizeSides(mobile.padding),
+    edgeToEdge: typeof mobile.edgeToEdge === "boolean" ? mobile.edgeToEdge : undefined,
+    headingScale: scale === 1 || scale === 0.85 || scale === 0.75 ? scale : undefined,
+  };
+}
+
 /**
- * A safe copy of `document`: every HTML-bearing field of every block sanitized,
- * every URL checked against the scheme allow-list, every style value validated.
- * Never throws on malformed input — it is called on request bodies.
+ * Clean one section: the same rules as blocks for colours, URLs, numbers
+ * and enums, and its blocks through sanitizeBlock(). Fields are copied one
+ * by one, so nothing unknown survives on a section.
  */
-export function sanitizeEmailDocument(document: EmailDocument): EmailDocument {
-  const doc = (document && typeof document === "object" ? document : {}) as Record<string, unknown>;
+export function sanitizeSection(raw: unknown, index = 0): EmailSection {
+  const section = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const image = (section.backgroundImage && typeof section.backgroundImage === "object"
+    ? section.backgroundImage
+    : {}) as Record<string, unknown>;
+  const imageSrc = sanitizeUrl(image.src, true);
+  const border = (section.border && typeof section.border === "object"
+    ? section.border
+    : {}) as Record<string, unknown>;
+  const borderColor = safeColor(border.color);
+  const source = (section.source && typeof section.source === "object"
+    ? section.source
+    : {}) as Record<string, unknown>;
+
+  return {
+    id: text(section.id) || `section-${index + 1}`,
+    name: text(section.name).slice(0, 80) || `Section ${index + 1}`,
+    layout: oneOf(section.layout, ["inset", "full"] as const, "inset"),
+    backgroundColor: safeColor(section.backgroundColor),
+    backgroundImage: imageSrc
+      ? {
+          src: imageSrc,
+          size: oneOf(image.size, ["cover", "contain"] as const, "cover"),
+          position: oneOf(image.position, ["top", "center", "bottom"] as const, "center"),
+        }
+      : undefined,
+    textColor: safeColor(section.textColor),
+    padding: sanitizeSides(section.padding),
+    radius: safeNumber(section.radius, 0, 0, 40),
+    border: borderColor
+      ? {
+          width: Number(border.width) === 2 ? 2 : 1,
+          style: oneOf(border.style, ["solid", "dashed"] as const, "solid"),
+          color: borderColor,
+        }
+      : undefined,
+    shadow: section.shadow === true,
+    mobile: sanitizeSectionMobile(section.mobile),
+    blocks: sanitizeBlocks(section.blocks),
+    legacy: section.legacy === true ? true : undefined,
+    source:
+      (source.kind === "saved" || source.kind === "prebuilt") && typeof source.id === "string"
+        ? { kind: source.kind, id: source.id }
+        : undefined,
+  };
+}
+
+/**
+ * A safe copy of `document`, as a v2 document: every HTML-bearing field of
+ * every block sanitized, every URL checked against the scheme allow-list,
+ * every style value validated. A v1 document is upgraded first. Never throws
+ * on malformed input: it is called on request bodies.
+ */
+export function sanitizeEmailDocument(document: StoredEmailDocument): EmailDocument {
+  const input = (document && typeof document === "object" ? document : {}) as Record<string, unknown>;
+  const isV2 = input.version === 2 && Array.isArray(input.sections);
+  // A body with neither blocks nor sections is treated as an empty v1 document.
+  const doc = {
+    ...(isV2
+      ? input
+      : upgradeDocument({
+          ...input,
+          blocks: Array.isArray(input.blocks) ? input.blocks : [],
+        } as StoredEmailDocument)),
+  } as Record<string, unknown>;
+  const sections = (doc.sections as unknown[]).map(sanitizeSection);
+  // The legacy flag means "render the classic frame": it is only honoured on
+  // a lone section with the fixed id, so a crafted document can't use it to
+  // hide other sections.
+  if (sections.length !== 1 || sections[0].id !== LEGACY_SECTION_ID) {
+    for (const section of sections) delete section.legacy;
+  }
+  // A v2 document has no top-level blocks; a stray copy would only confuse
+  // a reader that checks for one.
+  delete doc.blocks;
   return {
     ...(doc as Partial<EmailDocument>),
+    version: 2,
     id: text(doc.id),
     name: text(doc.name),
     subject: text(doc.subject),
@@ -591,8 +704,6 @@ export function sanitizeEmailDocument(document: EmailDocument): EmailDocument {
     fromEmail: text(doc.fromEmail),
     updatedAt: text(doc.updatedAt),
     settings: sanitizeSettings(doc.settings),
-    blocks: Array.isArray(doc.blocks)
-      ? doc.blocks.map(sanitizeBlock).filter((b): b is EmailBlock => b !== null)
-      : [],
+    sections,
   };
 }

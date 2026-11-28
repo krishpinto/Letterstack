@@ -20,7 +20,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import type { EmailDocument } from "@/lib/email/document";
+import type { StoredEmailDocument } from "@/lib/email/document";
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -538,7 +538,7 @@ export const campaigns = pgTable("campaigns", {
   subject: text("subject").notNull(),
   fromName: text("from_name").notNull(),
   fromEmail: text("from_email").notNull(),
-  document: jsonb("document").$type<EmailDocument>(),
+  document: jsonb("document").$type<StoredEmailDocument>(),
   htmlSnapshot: text("html_snapshot").notNull(),
   textSnapshot: text("text_snapshot").notNull(),
   // draft | scheduled | sending | sent | failed
@@ -705,7 +705,7 @@ export const emailTemplates = pgTable("email_templates", {
   subject: text("subject").default(""),
   fromName: text("from_name").default(""),
   fromEmail: text("from_email").default(""),
-  document: jsonb("document").$type<EmailDocument>(),
+  document: jsonb("document").$type<StoredEmailDocument>(),
   // Unguessable token backing the public share link (/templates/shared/<token>).
   // Null = not shared.
   shareToken: text("share_token").unique("email_templates_share_token_key"),

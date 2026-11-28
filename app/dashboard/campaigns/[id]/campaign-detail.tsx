@@ -64,7 +64,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { STORAGE_KEY, type EmailDocument } from "@/lib/email/document";
+import {
+  STORAGE_KEY,
+  allBlocks,
+  upgradeDocument,
+  type StoredEmailDocument,
+} from "@/lib/email/document";
 import { PREBUILT_TEMPLATES, blankDocument } from "@/lib/email/templates";
 import {
   GMAIL_CLIP_BYTES,
@@ -106,7 +111,7 @@ export type CampaignData = {
   /** The connected Gmail account, for a Gmail campaign. */
   mailbox?: { email: string; status: string; dailyLimit?: number | null } | null;
   htmlSnapshot: string;
-  document: EmailDocument | null;
+  document: StoredEmailDocument | null;
 };
 
 const RECIPIENT_PAGE_SIZE = 50;
@@ -561,7 +566,7 @@ export function CampaignDetail({
 
   async function saveSection(
     key: SectionKey,
-    mutate: (doc: EmailDocument) => void,
+    mutate: (doc: StoredEmailDocument) => void,
     extra: Record<string, unknown> = {},
   ) {
     if (!campaign.document) return;
@@ -576,7 +581,7 @@ export function CampaignDetail({
         `/api/campaigns/${campaign.id}`,
       );
       const base = latest.campaign.document ?? campaign.document;
-      const nextDoc: EmailDocument = JSON.parse(JSON.stringify(base));
+      const nextDoc: StoredEmailDocument = JSON.parse(JSON.stringify(base));
       mutate(nextDoc);
       const data = await fetchJson<{ campaign: CampaignData }>(
         `/api/campaigns/${campaign.id}`,
@@ -621,14 +626,14 @@ export function CampaignDetail({
     setError(null);
     try {
       // Build the replacement design from the chosen starting point.
-      let doc: EmailDocument | null = null;
+      let doc: StoredEmailDocument | null = null;
       const prebuilt = PREBUILT_TEMPLATES.find((t) => t.id === switchTemplateId);
       if (prebuilt) {
         doc = prebuilt.build();
       } else if (switchTemplateId === "blank") {
         doc = blankDocument();
       } else {
-        const data = await fetchJson<{ template?: { document?: EmailDocument } }>(
+        const data = await fetchJson<{ template?: { document?: StoredEmailDocument } }>(
           `/api/templates/${switchTemplateId}`,
         );
         if (data.template?.document) {
@@ -981,7 +986,9 @@ export function CampaignDetail({
           : "When should this email go out?"
         : "Send now";
 
-  const blockCount = campaign.document?.blocks.length ?? 0;
+  const blockCount = campaign.document
+    ? allBlocks(upgradeDocument(campaign.document)).length
+    : 0;
   const contentSummary = !hasContent
     ? "What does this email say? Design it in the editor."
     : !hasUnsubscribe

@@ -5,14 +5,18 @@ import { getTemplateWithVersion, templateVersion } from "@/db/content-version";
 import { uniqueTemplateName } from "@/db/email-templates";
 import { emailTemplates } from "@/db/schema";
 import { currentOrganizationId } from "@/lib/auth-helpers";
-import { isEmailDocument, type EmailDocument } from "@/lib/email/document";
+import {
+  isEmailDocument,
+  toStoredDocument,
+  type StoredEmailDocument,
+} from "@/lib/email/document";
 import { sanitizeEmailDocument } from "@/lib/email/sanitize";
 
 export const runtime = "nodejs";
 
 type TemplateBody = {
   name?: unknown;
-  document?: EmailDocument;
+  document?: StoredEmailDocument;
   /**
    * The version the editor loaded (db/content-version.ts). When present, the
    * save only applies if the design has not changed since; otherwise 409, so
@@ -76,7 +80,7 @@ export async function PATCH(
       );
     }
     if (document !== undefined) {
-      patchData.document = document;
+      patchData.document = toStoredDocument(document);
       patchData.subject = document.subject || "";
       patchData.fromName = document.fromName || "";
       patchData.fromEmail = document.fromEmail || "";
