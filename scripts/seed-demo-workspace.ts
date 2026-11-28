@@ -34,6 +34,7 @@ import {
   createBlock,
   createColumn,
   createDocument,
+  toStoredDocument,
   type ColumnContent,
   type EmailBlock,
   type EmailDocument,
@@ -371,9 +372,12 @@ function brandPrebuilt(templateId: string, name: string, subject: string): Email
   doc.fromName = ORG_NAME;
   doc.fromEmail = FROM_EMAIL;
   doc.settings.previewText = doc.settings.previewText.replaceAll("{{organization}}", ORG_NAME);
-  doc.blocks = doc.blocks
-    .filter((b) => b.type !== "logo")
-    .map((b) => (b.type === "footer" ? { ...b, companyName: ORG_NAME, address: ADDRESS } : b));
+  doc.sections = doc.sections.map((section) => ({
+    ...section,
+    blocks: section.blocks
+      .filter((b) => b.type !== "logo")
+      .map((b) => (b.type === "footer" ? { ...b, companyName: ORG_NAME, address: ADDRESS } : b)),
+  }));
   return doc;
 }
 
@@ -568,7 +572,7 @@ async function main() {
     subject: t.subject,
     fromName: ORG_NAME,
     fromEmail: FROM_EMAIL,
-    document: t.doc,
+    document: toStoredDocument(t.doc),
     createdAt: new Date(now - (t.updated + 30) * DAY),
     updatedAt: new Date(now - t.updated * DAY),
   }));
@@ -600,7 +604,7 @@ async function main() {
       fromEmail: FROM_EMAIL,
       replyTo: REPLY_TO,
       senderType: "domain",
-      document: doc,
+      document: toStoredDocument(doc),
       htmlSnapshot: html,
       textSnapshot: text,
       status: "sent",
@@ -681,13 +685,13 @@ async function main() {
     {
       id: scheduledId, organizationId: orgId, userId, name: "Winter Holiday Market: Stallholder Call",
       subject: "Stalls are open for the Northfield Winter Holiday Market", fromName: ORG_NAME, fromEmail: FROM_EMAIL, replyTo: REPLY_TO,
-      senderType: "domain", document: schedDoc, htmlSnapshot: s.html, textSnapshot: s.text, status: "scheduled",
+      senderType: "domain", document: toStoredDocument(schedDoc), htmlSnapshot: s.html, textSnapshot: s.text, status: "scheduled",
       createdAt: new Date(now - 52 * DAY), scheduledAt,
     },
     {
       id: draftId, organizationId: orgId, userId, name: "December Newsletter (draft)",
       subject: "Members' Monthly: December at Northfield", fromName: ORG_NAME, fromEmail: FROM_EMAIL, replyTo: REPLY_TO,
-      senderType: "domain", document: draftDoc, htmlSnapshot: d.html, textSnapshot: d.text, status: "draft",
+      senderType: "domain", document: toStoredDocument(draftDoc), htmlSnapshot: d.html, textSnapshot: d.text, status: "draft",
       createdAt: new Date(now - 50 * DAY),
     },
   );

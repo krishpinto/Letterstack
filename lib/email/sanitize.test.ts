@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBlock, createColumn, createDocument, type EmailBlock } from "./document";
+import { allBlocks, createBlock, createColumn, createDocument, type EmailBlock } from "./document";
 import {
   normalizeImageUrl,
   normalizeLinkUrl,
@@ -246,22 +246,22 @@ describe("sanitizeEmailDocument", () => {
     doc.settings.backgroundColor = `red;" onmouseover="alert(1)`;
     doc.settings.fontFamily = `Arial" onmouseover="alert(1)`;
     doc.settings.padding = "24px;x" as unknown as number;
-    doc.blocks = [{ ...createBlock("paragraph"), textColor: `#000" onclick="x` } as EmailBlock];
+    doc.sections[0].blocks = [{ ...createBlock("paragraph"), textColor: `#000" onclick="x` } as EmailBlock];
 
     const clean = sanitizeEmailDocument(doc);
     expect(clean.settings.backgroundColor).toBe("#f0ece8");
     expect(clean.settings.fontFamily).toBe("Arial, Helvetica, sans-serif");
     expect(clean.settings.padding).toBe(24);
-    expect(clean.blocks[0].textColor).toBeUndefined();
+    expect(allBlocks(clean)[0].textColor).toBeUndefined();
   });
 
   it("keeps clean documents intact", () => {
     const doc = docWith([createBlock("text"), createBlock("button"), createBlock("columns")]);
     const clean = sanitizeEmailDocument(doc);
     expect(clean.settings).toEqual(doc.settings);
-    expect(clean.blocks.map((b) => b.type)).toEqual(["text", "button", "columns"]);
-    expect((clean.blocks[0] as { body: string }).body).toBe(
-      (doc.blocks[0] as { body: string }).body,
+    expect(allBlocks(clean).map((b) => b.type)).toEqual(["text", "button", "columns"]);
+    expect((allBlocks(clean)[0] as { body: string }).body).toBe(
+      (doc.sections[0].blocks[0] as { body: string }).body,
     );
   });
 
@@ -269,8 +269,8 @@ describe("sanitizeEmailDocument", () => {
     const doc = createDocument({
       blocks: [{ id: "x", type: "evil" } as unknown as EmailBlock, null as unknown as EmailBlock],
     });
-    expect(sanitizeEmailDocument(doc).blocks).toEqual([]);
+    expect(allBlocks(sanitizeEmailDocument(doc))).toEqual([]);
     expect(() => sanitizeEmailDocument({} as never)).not.toThrow();
-    expect(sanitizeEmailDocument({} as never).blocks).toEqual([]);
+    expect(allBlocks(sanitizeEmailDocument({} as never))).toEqual([]);
   });
 });

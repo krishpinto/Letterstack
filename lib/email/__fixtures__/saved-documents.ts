@@ -5,7 +5,7 @@
 //
 // Placeholder content only — this repo is public.
 
-import type { EmailDocument } from "../document";
+import type { EmailDocumentV1 } from "../document";
 
 /**
  * An early document: settings from before the button and shadow tokens
@@ -76,7 +76,7 @@ const legacyNewsletter = {
       unsubscribeText: "Unsubscribe from these emails",
     },
   ],
-} as unknown as EmailDocument;
+} as unknown as EmailDocumentV1;
 
 /** Every block type, with the per-block styling the inspector offers. */
 const kitchenSink = {
@@ -177,7 +177,7 @@ const kitchenSink = {
     },
     { id: "ft", type: "footer", companyName: "Example Co", address: "2 Example Street" },
   ],
-} as unknown as EmailDocument;
+} as unknown as EmailDocumentV1;
 
 /**
  * A footer that had the generic block colours applied from "Block styling",
@@ -222,9 +222,9 @@ const styledFooterLegacy = {
     { id: "b", type: "button", label: "RSVP", href: "mailto:events@example.com", align: "center", variant: "primary" },
     { id: "f", type: "footer", companyName: "Example Events", address: "3 Example Lane", backgroundColor: "#000000", textColor: "#bbbbbb" },
   ],
-} as unknown as EmailDocument;
+} as unknown as EmailDocumentV1;
 
-export const SAVED_DOCUMENT_FIXTURES: { id: string; document: EmailDocument }[] = [
+export const SAVED_DOCUMENT_FIXTURES: { id: string; document: EmailDocumentV1 }[] = [
   { id: "legacy-newsletter", document: legacyNewsletter },
   { id: "kitchen-sink", document: kitchenSink },
   { id: "styled-footer-legacy", document: styledFooterLegacy },

@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { compileEmailDocument } from "./compiler";
 import {
+  allBlocks,
   applyColumnRatio,
   columnRatioLabel,
   createBlock,
@@ -143,7 +144,7 @@ describe("fonts", () => {
       }),
     );
     expect(clean.settings.headingFontFamily).toBeUndefined();
-    expect((clean.blocks[0] as { fontFamily?: string }).fontFamily).toBeUndefined();
+    expect((allBlocks(clean)[0] as { fontFamily?: string }).fontFamily).toBeUndefined();
   });
 });
 
@@ -229,7 +230,7 @@ describe("badge block", () => {
     const clean = sanitizeEmailDocument(
       doc([block("badge", { pillColor: "red;x:y", pillTextColor: "#fff" })]),
     );
-    expect(clean.blocks[0]).toMatchObject({ pillColor: undefined, pillTextColor: "#fff" });
+    expect(allBlocks(clean)[0]).toMatchObject({ pillColor: undefined, pillTextColor: "#fff" });
   });
 });
 
@@ -300,7 +301,7 @@ describe("designed buttons", () => {
     const clean = sanitizeEmailDocument(
       doc([block("button", { shape: "blob" as never, buttonColor: "url(x)", icon: "star" as never })]),
     );
-    expect(clean.blocks[0]).toMatchObject({ shape: undefined, buttonColor: undefined, icon: undefined });
+    expect(allBlocks(clean)[0]).toMatchObject({ shape: undefined, buttonColor: undefined, icon: undefined });
   });
 });
 
@@ -477,6 +478,6 @@ describe("designed footer", () => {
     const clean = sanitizeEmailDocument(
       doc([block("footer", { linkColor: "red;x:1", align: "middle" as never })]),
     );
-    expect(clean.blocks[0]).toMatchObject({ linkColor: undefined, align: "left" });
+    expect(allBlocks(clean)[0]).toMatchObject({ linkColor: undefined, align: "left" });
   });
 });

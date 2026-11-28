@@ -31,16 +31,17 @@ type BlockActions = Pick<
 export function SortableBlockList() {
   const ctx = useRootCanvas();
   const { setNodeRef } = useDroppable({ id: CANVAS_ROOT_CONTAINER });
-  const blocks = ctx.document.blocks;
+  // The canvas edits one section until it shows sections (see editor-shell).
+  const blocks = ctx.document.sections[0]?.blocks ?? [];
 
   // What a block needs from the document is its settings (colors, fonts,
   // padding), not the other blocks. This copy changes only when something
   // other than the blocks changes, so editing one block does not hand every
-  // other block a new document. `blocks` is deliberately empty: a block reads
+  // other block a new document. `sections` is deliberately empty: a block reads
   // its own content from its `block` prop, never from here.
   const { id, name, subject, fromName, fromEmail, settings } = ctx.document;
   const documentShell = React.useMemo<EmailDocument>(
-    () => ({ id, name, subject, fromName, fromEmail, settings, updatedAt: "", blocks: [] }),
+    () => ({ version: 2, id, name, subject, fromName, fromEmail, settings, updatedAt: "", sections: [] }),
     [id, name, subject, fromName, fromEmail, settings],
   );
 

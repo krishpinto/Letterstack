@@ -2,7 +2,14 @@ import type { SocialPlatform } from "./social";
 import type { ButtonIcon, ButtonShape, ButtonSize } from "./buttons";
 import type { HeadingLevel, TypeScale } from "./typography";
 
-export type EmailDocument = {
+/** The current document shape: sections at the top, blocks inside them. */
+export const DOCUMENT_VERSION = 2;
+
+/** The fixed id of the section a v1 document is wrapped in, so output is stable. */
+export const LEGACY_SECTION_ID = "section-body";
+
+/** The fields every document version has. */
+type DocumentFields = {
   id: string;
   name: string;
   subject: string;
@@ -10,7 +17,91 @@ export type EmailDocument = {
   fromEmail: string;
   updatedAt: string;
   settings: EmailDocumentSettings;
+};
+
+/**
+ * What the editor and the compiler work on: an email is a stack of
+ * sections, and every block is in exactly one section. A section never
+ * contains a section (EmailBlock has no section member), so the deepest
+ * point is document, section, columns block, cell.
+ */
+export type EmailDocument = DocumentFields & {
+  version: 2;
+  sections: EmailSection[];
+};
+
+/** The shape before sections. `version` is absent on every row stored before v2. */
+export type EmailDocumentV1 = DocumentFields & {
+  version?: 1;
   blocks: EmailBlock[];
+};
+
+/**
+ * What can come out of the database, localStorage, a gallery handoff or a
+ * JSON paste. Read it through normalizeDocument() (or upgradeDocument());
+ * write it with toStoredDocument().
+ */
+export type StoredEmailDocument = EmailDocument | EmailDocumentV1;
+
+export type SectionLayout = "inset" | "full";
+export type Sides = { top: number; right: number; bottom: number; left: number };
+
+export type SectionBackgroundImage = {
+  src: string;
+  size: "cover" | "contain";
+  position: "top" | "center" | "bottom";
+};
+
+export type SectionBorder = {
+  width: 1 | 2;
+  style: "solid" | "dashed";
+  color: string;
+};
+
+export type SectionVisibility = "all" | "desktop" | "mobile";
+export type HeadingScale = 1 | 0.85 | 0.75;
+
+export type SectionMobile = {
+  /** all: always shown. desktop: hidden below 480px. mobile: only below 480px. */
+  visibility: SectionVisibility;
+  /** Unset: the same as desktop. */
+  padding?: Sides;
+  /** Inset only: drop the side gutter and the radius on phones. */
+  edgeToEdge?: boolean;
+  /** Shrinks the display, H1 and H2 sizes on phones. 1 or unset: unchanged. */
+  headingScale?: HeadingScale;
+};
+
+export type EmailSection = {
+  id: string;
+  /** Shown on the canvas and in the saved list. */
+  name: string;
+  /** inset: a card inside the content width. full: the background spans the email. */
+  layout: SectionLayout;
+  /** Unset: inset uses settings.contentColor, full uses the page background. */
+  backgroundColor?: string;
+  backgroundImage?: SectionBackgroundImage;
+  /** Default text colour for blocks inside that don't set their own. */
+  textColor?: string;
+  /** Added around the blocks, which keep settings.padding at the sides. */
+  padding: Sides;
+  /** Inset only. */
+  radius: number;
+  border?: SectionBorder;
+  /** Inset only. Uses the theme's shadow settings. */
+  shadow: boolean;
+  mobile: SectionMobile;
+  /** Never contains a section. */
+  blocks: EmailBlock[];
+  /**
+   * Set only on the section made by upgrading a v1 document. While it is the
+   * only section and still has this flag, the compiler writes the classic
+   * single-card email byte for byte, and toStoredDocument() writes the
+   * document back as v1. A section-level edit, or a second section, drops it.
+   */
+  legacy?: true;
+  /** Where the section came from. Not rendered. */
+  source?: { kind: "saved" | "prebuilt"; id: string };
 };
 
 export type EmailDocumentSettings = {
@@ -46,6 +137,8 @@ export type EmailDocumentSettings = {
   typeScale?: TypeScale;
   /** Optional font-family list for headings; the body font when unset. */
   headingFontFamily?: string;
+  /** Vertical space between sections, px. 0 (flush) when unset. */
+  sectionGap?: number;
 };
 
 export type EmailBlock =
@@ -274,7 +367,7 @@ export const STORAGE_KEY = "letterstack-email-document-v1";
 const ARTICLE_PLACEHOLDER_IMAGE =
   "https://placehold.co/280x180/e8e8e8/888888?text=Article+image";
 
-export const initialEmailDocument: EmailDocument = {
+export const initialEmailDocument: EmailDocument = upgradeDocument({
   id: "default",
   name: "Untitled Campaign",
   subject: "",
@@ -339,7 +432,7 @@ export const initialEmailDocument: EmailDocument = {
       variant: "primary",
     },
   ],
-};
+});
 
 export function createId() {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -348,10 +441,14 @@ export function createId() {
   return Math.random().toString(36).slice(2);
 }
 
+/**
+ * A new document: the given blocks in one legacy section, so it compiles and
+ * saves exactly as a document always has until someone uses sections.
+ */
 export function createDocument(
-  overrides?: Partial<EmailDocument>
+  overrides?: Partial<DocumentFields> & { blocks?: EmailBlock[] }
 ): EmailDocument {
-  return {
+  return upgradeDocument({
     id: createId(),
     name: "Untitled Campaign",
     subject: "",
@@ -387,7 +484,7 @@ export function createDocument(
     },
     blocks: [],
     ...overrides,
-  };
+  });
 }
 
 export function createColumn(width = 1): ColumnContent {
@@ -591,23 +688,88 @@ export function locateBlock(
   return undefined;
 }
 
+/** Every top-level block, section by section, in document order. */
+export function allBlocks(document: EmailDocument): EmailBlock[] {
+  return document.sections.flatMap((section) => section.blocks);
+}
+
+/** Apply `fn` to every section's block list. */
+function mapSectionBlocks(
+  document: EmailDocument,
+  fn: (blocks: EmailBlock[], section: EmailSection) => EmailBlock[]
+): EmailDocument {
+  return {
+    ...document,
+    sections: document.sections.map((section) => {
+      const blocks = fn(section.blocks, section);
+      return blocks === section.blocks ? section : { ...section, blocks };
+    }),
+  };
+}
+
+/**
+ * Where a block is: its section, and the sibling list and index that hold it
+ * (a section's top-level list, or a legacy column cell's list).
+ */
+export function locateBlockInDocument(
+  document: EmailDocument,
+  blockId: string
+): { sectionId: string; siblings: EmailBlock[]; index: number } | undefined {
+  for (const section of document.sections) {
+    const found = locateBlock(section.blocks, blockId);
+    if (found) return { sectionId: section.id, ...found };
+  }
+  return undefined;
+}
+
+/** The section whose top-level blocks include `blockId`. */
+export function sectionOfBlock(
+  document: EmailDocument,
+  blockId: string
+): EmailSection | undefined {
+  return document.sections.find((section) => section.blocks.some((b) => b.id === blockId));
+}
+
 export function updateBlock(
   document: EmailDocument,
   blockId: string,
   updater: (block: EmailBlock) => EmailBlock
 ): EmailDocument {
-  return touchDocument({ ...document, blocks: mapTree(document.blocks, blockId, updater) });
+  return touchDocument(
+    mapSectionBlocks(document, (blocks) =>
+      findBlock(blocks, blockId) ? mapTree(blocks, blockId, updater) : blocks
+    )
+  );
 }
 
+/** Move a block within one section's top-level list. */
 export function reorderBlocks(
   document: EmailDocument,
+  sectionId: string,
   fromIndex: number,
   toIndex: number
 ): EmailDocument {
-  const nextBlocks = [...document.blocks];
-  const [block] = nextBlocks.splice(fromIndex, 1);
-  nextBlocks.splice(toIndex, 0, block);
-  return touchDocument({ ...document, blocks: nextBlocks });
+  return touchDocument(
+    mapSectionBlocks(document, (blocks, section) => {
+      if (section.id !== sectionId) return blocks;
+      const next = [...blocks];
+      const [block] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, block);
+      return next;
+    })
+  );
+}
+
+/** Map every columns block, in every section. */
+function mapColumnsBlocks(
+  document: EmailDocument,
+  fn: (block: ColumnsBlock) => ColumnsBlock
+): EmailDocument {
+  return mapSectionBlocks(document, (blocks) =>
+    blocks.some((b) => b.type === "columns")
+      ? blocks.map((b) => (b.type === "columns" ? fn(b) : b))
+      : blocks
+  );
 }
 
 /** Reorder blocks inside a single column cell. */
@@ -617,22 +779,18 @@ export function reorderInColumn(
   fromIndex: number,
   toIndex: number
 ): EmailDocument {
-  return touchDocument({
-    ...document,
-    blocks: document.blocks.map((block) => {
-      if (block.type !== "columns") return block;
-      return {
-        ...block,
-        columns: block.columns.map((c) => {
-          if (c.id !== columnId) return c;
-          const next = [...c.blocks];
-          const [moved] = next.splice(fromIndex, 1);
-          next.splice(toIndex, 0, moved);
-          return { ...c, blocks: next };
-        }),
-      };
-    }),
-  });
+  return touchDocument(
+    mapColumnsBlocks(document, (block) => ({
+      ...block,
+      columns: block.columns.map((c) => {
+        if (c.id !== columnId) return c;
+        const next = [...c.blocks];
+        const [moved] = next.splice(fromIndex, 1);
+        next.splice(toIndex, 0, moved);
+        return { ...c, blocks: next };
+      }),
+    }))
+  );
 }
 
 /** Insert a block into a column cell at a given index. */
@@ -642,10 +800,8 @@ export function insertIntoColumn(
   index: number,
   block: EmailBlock
 ): EmailDocument {
-  return touchDocument({
-    ...document,
-    blocks: document.blocks.map((b) => {
-      if (b.type !== "columns") return b;
+  return touchDocument(
+    mapColumnsBlocks(document, (b) => {
       if (!b.columns.some((c) => c.id === columnId)) return b;
       return {
         ...b,
@@ -655,20 +811,24 @@ export function insertIntoColumn(
             : c,
         ),
       };
-    }),
-  });
+    })
+  );
 }
 
-/** Insert a new block at a top-level index. */
+/** Insert a new block at an index in one section's top-level list. */
 export function insertBlockAtIndex(
   document: EmailDocument,
+  sectionId: string,
   index: number,
   block: EmailBlock
 ): EmailDocument {
-  return touchDocument({
-    ...document,
-    blocks: [...document.blocks.slice(0, index), block, ...document.blocks.slice(index)],
-  });
+  return touchDocument(
+    mapSectionBlocks(document, (blocks, section) =>
+      section.id === sectionId
+        ? [...blocks.slice(0, index), block, ...blocks.slice(index)]
+        : blocks
+    )
+  );
 }
 
 /** The column ratios the inspector offers. Widths are relative weights. */
@@ -730,7 +890,7 @@ export function setColumnCount(
   });
 }
 
-export function duplicateBlock(document: EmailDocument, blockId: string) {
+export function duplicateBlock(document: EmailDocument, blockId: string): EmailDocument {
   const dup = (blocks: EmailBlock[]): { blocks: EmailBlock[]; done: boolean } => {
     const idx = blocks.findIndex((b) => b.id === blockId);
     if (idx >= 0) {
@@ -754,13 +914,24 @@ export function duplicateBlock(document: EmailDocument, blockId: string) {
     });
     return { blocks: next, done };
   };
-  const result = dup(document.blocks);
-  return result.done ? touchDocument({ ...document, blocks: result.blocks }) : document;
+  let done = false;
+  const next = mapSectionBlocks(document, (blocks) => {
+    if (done) return blocks;
+    const result = dup(blocks);
+    done = result.done;
+    return result.done ? result.blocks : blocks;
+  });
+  return done ? touchDocument(next) : document;
 }
 
-export function removeBlock(document: EmailDocument, blockId: string) {
-  // Never remove the final top-level block.
-  if (document.blocks.length === 1 && document.blocks[0].id === blockId) return document;
+/**
+ * Remove a block wherever it is. A section is never left empty: removing a
+ * section's last block does nothing (the editor offers to delete the
+ * section instead).
+ */
+export function removeBlock(document: EmailDocument, blockId: string): EmailDocument {
+  const owner = sectionOfBlock(document, blockId);
+  if (owner && owner.blocks.length === 1) return document;
   const prune = (blocks: EmailBlock[]): EmailBlock[] =>
     blocks
       .filter((b) => b.id !== blockId)
@@ -769,7 +940,7 @@ export function removeBlock(document: EmailDocument, blockId: string) {
           ? { ...b, columns: b.columns.map((c) => ({ ...c, blocks: prune(c.blocks) })) }
           : b,
       );
-  return touchDocument({ ...document, blocks: prune(document.blocks) });
+  return touchDocument(mapSectionBlocks(document, prune));
 }
 
 export function cloneBlock(block: EmailBlock): EmailBlock {
@@ -793,18 +964,96 @@ export function touchDocument(document: EmailDocument): EmailDocument {
   return { ...document, updatedAt: new Date().toISOString() };
 }
 
-export function isEmailDocument(value: unknown): value is EmailDocument {
+/** A document of either version: an id, settings, and blocks or sections. */
+export function isEmailDocument(value: unknown): value is StoredEmailDocument {
   if (!value || typeof value !== "object") return false;
-  const candidate = value as Partial<EmailDocument>;
+  const candidate = value as Record<string, unknown>;
   return Boolean(
-    candidate.id && candidate.settings && Array.isArray(candidate.blocks)
+    candidate.id &&
+      candidate.settings &&
+      (Array.isArray(candidate.blocks) ||
+        (candidate.version === 2 && Array.isArray(candidate.sections)))
   );
+}
+
+// ─── Versions ─────────────────────────────────────────────────────────────────
+
+export function isV2Document(document: StoredEmailDocument): document is EmailDocument {
+  return (
+    (document as EmailDocument).version === 2 &&
+    Array.isArray((document as EmailDocument).sections)
+  );
+}
+
+/** One section that holds a v1 document's blocks and renders them as before. */
+function legacySection(blocks: EmailBlock[], settings: EmailDocumentSettings | undefined): EmailSection {
+  return {
+    id: LEGACY_SECTION_ID,
+    name: "Email body",
+    layout: "inset",
+    padding: { top: 0, right: 0, bottom: 0, left: 0 },
+    radius: settings?.radius ?? 8,
+    shadow: settings?.shadowEnabled ?? true,
+    mobile: { visibility: "all" },
+    blocks,
+    legacy: true,
+  };
+}
+
+/**
+ * A v2 document from either version. A v1 document becomes one legacy
+ * section holding its blocks; a v2 document is returned as it is. Pure: the
+ * input is not changed.
+ */
+export function upgradeDocument(document: StoredEmailDocument): EmailDocument {
+  if (isV2Document(document)) return document;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { blocks, version, ...rest } = document;
+  return {
+    ...rest,
+    version: 2,
+    sections: [legacySection(Array.isArray(blocks) ? blocks : [], rest.settings)],
+  };
+}
+
+/** True while the document is only its legacy section: it renders and saves as v1. */
+export function isLegacyDocument(document: EmailDocument): boolean {
+  return document.sections.length === 1 && document.sections[0].legacy === true;
+}
+
+/**
+ * The shape to write to storage. A document that is still only its legacy
+ * section is written back as exactly the v1 shape it was read from, so a
+ * save without section edits writes the same JSON (and the same content
+ * version hash) as before sections existed. Anything else is written as v2.
+ */
+export function toStoredDocument(document: EmailDocument): StoredEmailDocument {
+  if (!isLegacyDocument(document)) return document;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { sections, version, ...rest } = document;
+  return { ...rest, blocks: sections[0].blocks };
+}
+
+/**
+ * Flatten any document to v1: every section's blocks in order, section
+ * styling dropped. Only for the emergency downgrade script.
+ */
+export function flattenToV1(document: StoredEmailDocument): EmailDocumentV1 {
+  if (!isV2Document(document)) return document;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { sections, version, ...rest } = document;
+  return { ...rest, blocks: sections.flatMap((section) => section.blocks) };
 }
 
 // ─── Migration ────────────────────────────────────────────────────────────────
 
-/** Upgrade documents persisted before columns held nested blocks. */
-export function normalizeDocument(document: EmailDocument): EmailDocument {
+/**
+ * Read a stored document of either version into the current shape: upgraded
+ * to v2, with defaults filled in for settings, sections and blocks saved
+ * before those fields existed.
+ */
+export function normalizeDocument(input: StoredEmailDocument): EmailDocument {
+  const document = upgradeDocument(input);
   const settings = {
     ...document.settings,
     linkColor: document.settings.linkColor ?? document.settings.accentColor,
@@ -825,10 +1074,29 @@ export function normalizeDocument(document: EmailDocument): EmailDocument {
     shadowOffsetY: document.settings.shadowOffsetY ?? 14,
   };
 
+  // Every document has at least one section, so the editor always has
+  // somewhere to put a block.
+  const sections = document.sections.length
+    ? document.sections.map((section) => normalizeSection(section, settings))
+    : [legacySection([], settings)];
+  return { ...document, settings, sections };
+}
+
+/** Defaults for section fields a stored section may lack. */
+function normalizeSection(
+  section: EmailSection,
+  settings: EmailDocumentSettings
+): EmailSection {
+  const zero = { top: 0, right: 0, bottom: 0, left: 0 };
   return {
-    ...document,
-    settings,
-    blocks: document.blocks.map(normalizeBlock),
+    ...section,
+    name: section.name ?? "Section",
+    layout: section.layout ?? "inset",
+    padding: { ...zero, ...section.padding },
+    radius: section.radius ?? settings.radius,
+    shadow: section.shadow ?? false,
+    mobile: { ...section.mobile, visibility: section.mobile?.visibility ?? "all" },
+    blocks: (Array.isArray(section.blocks) ? section.blocks : []).map(normalizeBlock),
   };
 }
 

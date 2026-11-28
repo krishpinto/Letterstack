@@ -19,7 +19,7 @@
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { db } from "./client";
 import { campaigns, emailTemplates } from "./schema";
-import type { EmailDocument } from "@/lib/email/document";
+import { toStoredDocument, type EmailDocument } from "@/lib/email/document";
 
 /** Changes whenever the design or the fields an editor save can write change. */
 export const campaignVersion = sql<string>`md5(concat_ws('|', ${campaigns.name}, ${campaigns.subject}, ${campaigns.fromName}, ${campaigns.fromEmail}, ${campaigns.document}::text))`;
@@ -86,7 +86,9 @@ export async function updateCampaignDraftAtVersion(
       ...(input.replyTo !== undefined ? { replyTo: input.replyTo } : {}),
       ...(input.senderType !== undefined ? { senderType: input.senderType } : {}),
       ...(input.mailboxId !== undefined ? { mailboxId: input.mailboxId } : {}),
-      document: input.document,
+      // Written in its stored shape, so a save without section edits writes
+      // the same JSON (and the same version hash) as before sections.
+      document: toStoredDocument(input.document),
       htmlSnapshot: input.html,
       textSnapshot: input.text,
     })

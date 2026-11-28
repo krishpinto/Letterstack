@@ -4,6 +4,7 @@
 
 import { NextResponse } from "next/server";
 import { createCampaign, getCampaignForUser } from "@/db/campaigns";
+import { normalizeDocument } from "@/lib/email/document";
 import {
   addCampaignRecipientsBulk,
   listCampaignRecipients,
@@ -45,7 +46,7 @@ export async function POST(_request: Request, ctx: { params: Promise<{ id: strin
       replyTo: campaign.replyTo,
       html: campaign.htmlSnapshot,
       text: campaign.textSnapshot,
-      document: campaign.document ?? undefined,
+      document: campaign.document ? normalizeDocument(campaign.document) : undefined,
     });
 
     // Carry the audience over as fresh pending rows so the new draft is one

@@ -7,6 +7,7 @@ import type {
   ColumnsBlock,
   EmailBlock,
   EmailDocument,
+  EmailDocumentV1,
   FooterBlock,
   HeadingBlock,
   LogoBlock,
@@ -14,8 +15,10 @@ import type {
   RawHtmlBlock,
   SocialBlock,
   TextBlock,
+  StoredEmailDocument,
   VideoBlock,
 } from "./document";
+import { flattenToV1 } from "./document";
 import {
   BUTTON_ICON_HTML,
   isDesignedButton,
@@ -40,14 +43,22 @@ export type CompiledEmail = {
   text: string;
 };
 
-export function compileEmailDocument(input: EmailDocument): CompiledEmail {
+/**
+ * The flat view the classic single-card frame renders: every block in
+ * document order. A document that is only its legacy section renders exactly
+ * as it did before sections existed.
+ */
+type RenderDoc = EmailDocumentV1;
+
+export function compileEmailDocument(input: StoredEmailDocument): CompiledEmail {
   // Sanitized on every compile, not only on save: documents stored before
   // write-time sanitizing existed are still sent and previewed, and this is
-  // the one function every preview and every send goes through.
+  // the one function every preview and every send goes through. Either
+  // document version is accepted; sanitizing upgrades v1 to v2.
   const clean = withNormalizedUrls(sanitizeEmailDocument(input));
   // Read before the style values are attribute-escaped below.
-  const fontsHref = googleFontsHref(usedFontStacks(clean));
-  const document = withAttributeSafeStyles(clean);
+  const fontsHref = googleFontsHref(usedFontStacks(flattenToV1(clean)));
+  const document = flattenToV1(withAttributeSafeStyles(clean));
   const body = document.blocks
     .map((block) => renderBlock(block, document))
     .join("");
@@ -110,7 +121,7 @@ export function compileEmailDocument(input: EmailDocument): CompiledEmail {
  * takes that footer's band, alignment and colours, so the two read as one
  * footer; otherwise it is the small grey line it always was.
  */
-function renderUnsubscribe(document: EmailDocument): string {
+function renderUnsubscribe(document: RenderDoc): string {
   const p = document.settings.padding;
   const ff = document.settings.fontFamily;
   const footer = [...document.blocks]
@@ -166,7 +177,7 @@ function webFontLink(href: string): string {
 
 /** Every font-family list the email uses: theme body and heading fonts, and
  *  per-heading overrides. */
-function usedFontStacks(document: EmailDocument): (string | undefined)[] {
+function usedFontStacks(document: RenderDoc): (string | undefined)[] {
   return [
     document.settings.fontFamily,
     document.settings.headingFontFamily,
@@ -175,15 +186,15 @@ function usedFontStacks(document: EmailDocument): (string | undefined)[] {
 }
 
 /** The theme's heading font: its own when set, otherwise the body font. */
-function headingFont(document: EmailDocument): string {
+function headingFont(document: RenderDoc): string {
   return document.settings.headingFontFamily ?? document.settings.fontFamily;
 }
 
-export function compilePlainText(input: EmailDocument) {
-  return blocksToPlainText(withNormalizedUrls(sanitizeEmailDocument(input)));
+export function compilePlainText(input: StoredEmailDocument) {
+  return blocksToPlainText(flattenToV1(withNormalizedUrls(sanitizeEmailDocument(input))));
 }
 
-function blocksToPlainText(document: EmailDocument) {
+function blocksToPlainText(document: RenderDoc) {
   return joinSections(document.blocks.flatMap((block) => blockToText(block)));
 }
 
@@ -206,7 +217,19 @@ function joinSections(sections: string[]): string {
  * only have to handle "there is no link".
  */
 function withNormalizedUrls(document: EmailDocument): EmailDocument {
-  const blocks = document.blocks.map((block): EmailBlock => {
+  return {
+    ...document,
+    sections: document.sections.map((section) => ({
+      ...section,
+      backgroundImage: section.backgroundImage
+        ? { ...section.backgroundImage, src: normalizeImageUrl(section.backgroundImage.src) }
+        : undefined,
+      blocks: section.blocks.map(withNormalizedBlockUrls),
+    })),
+  };
+}
+
+function withNormalizedBlockUrls(block: EmailBlock): EmailBlock {
     switch (block.type) {
       case "image":
         return {
@@ -257,8 +280,6 @@ function withNormalizedUrls(document: EmailDocument): EmailDocument {
       default:
         return block;
     }
-  });
-  return { ...document, blocks };
 }
 
 /**
@@ -270,7 +291,7 @@ function withNormalizedUrls(document: EmailDocument): EmailDocument {
 function columnPercent(
   block: ColumnsBlock,
   column: ColumnsBlock["columns"][number],
-  document: EmailDocument,
+  document: RenderDoc,
 ): number {
   const total = block.columns.reduce((sum, c) => sum + (c.width || 1), 0) || 1;
   const row = contentWidth(document);
@@ -295,7 +316,7 @@ function rowWidthClass(percent: number): string {
  * throws their ratio away; a row with unequal widths pins each cell to its
  * share instead.
  */
-function mobileRules(document: EmailDocument): string {
+function mobileRules(document: RenderDoc): string {
   const rules = new Set<string>();
   if (document.blocks.some((block) => block.type === "articleCard")) {
     // Stacked article card: image above text, a gap between, and no side
@@ -325,7 +346,7 @@ function mobileRules(document: EmailDocument): string {
 }
 
 /** Width inside the content table's side padding, in pixels. */
-function contentWidth(document: EmailDocument): number {
+function contentWidth(document: RenderDoc): number {
   return Math.max(1, document.settings.maxWidth - document.settings.padding * 2);
 }
 
@@ -366,21 +387,33 @@ function withAttributeSafeStyles(document: EmailDocument): EmailDocument {
       settings[key] = escapeAttribute(value);
     }
   }
-  const blocks = document.blocks.map((block) => {
+  const escapeBlock = (block: EmailBlock) => {
     const copy = { ...block } as Record<string, unknown>;
     for (const key of BLOCK_STYLE_FIELDS) {
       if (typeof copy[key] === "string") copy[key] = escapeAttribute(copy[key] as string);
     }
     return copy as EmailBlock;
-  });
+  };
+  const escapeOptional = (value: string | undefined) =>
+    value === undefined ? undefined : escapeAttribute(value);
   return {
     ...document,
     settings: settings as EmailDocument["settings"],
-    blocks,
+    // Section colours go into style="" too, so they are escaped the same way
+    // as block colours, and every block in every section is covered.
+    sections: document.sections.map((section) => ({
+      ...section,
+      backgroundColor: escapeOptional(section.backgroundColor),
+      textColor: escapeOptional(section.textColor),
+      border: section.border
+        ? { ...section.border, color: escapeAttribute(section.border.color) }
+        : undefined,
+      blocks: section.blocks.map(escapeBlock),
+    })),
   };
 }
 
-function renderBlock(block: EmailBlock, document: EmailDocument): string {
+function renderBlock(block: EmailBlock, document: RenderDoc): string {
   const inner = renderBlockInner(block, document);
   const bg = block.backgroundColor;
   const pt = block.paddingTop ?? 0;
@@ -405,7 +438,7 @@ function renderBlock(block: EmailBlock, document: EmailDocument): string {
             </tr>`;
 }
 
-function renderBlockInner(block: EmailBlock, document: EmailDocument): string {
+function renderBlockInner(block: EmailBlock, document: RenderDoc): string {
   switch (block.type) {
     case "text":
       return renderTextBlock(block, document);
@@ -493,7 +526,7 @@ function badgePill(
   return `<table role="presentation" cellspacing="0" cellpadding="0" border="0" align="${opts.align}" style="border-collapse:separate;"><tr><td bgcolor="${opts.background}" style="background:${opts.background};border-radius:${opts.radius}px;padding:${z.py}px ${z.px}px;mso-padding-alt:${z.py}px ${z.px}px;color:${opts.color};font-family:${opts.fontFamily};font-size:${z.font}px;line-height:1.2;font-weight:700;${caps}white-space:nowrap;">${escapeHtml(label)}</td></tr></table>`;
 }
 
-function renderBadgeBlock(block: BadgeBlock, document: EmailDocument) {
+function renderBadgeBlock(block: BadgeBlock, document: RenderDoc) {
   if (!block.text.trim()) return "";
   const p = document.settings.padding;
   const pill = badgePill(block.text, {
@@ -513,7 +546,7 @@ function renderBadgeBlock(block: BadgeBlock, document: EmailDocument) {
             </tr>`;
 }
 
-function renderTextBlock(block: TextBlock, document: EmailDocument) {
+function renderTextBlock(block: TextBlock, document: RenderDoc) {
   const textColor = block.textColor ?? document.settings.textColor;
   const ff = document.settings.fontFamily;
   const p = document.settings.padding;
@@ -551,7 +584,7 @@ function renderTextBlock(block: TextBlock, document: EmailDocument) {
             </tr>`;
 }
 
-function renderHeadingBlock(block: HeadingBlock, document: EmailDocument) {
+function renderHeadingBlock(block: HeadingBlock, document: RenderDoc) {
   const textColor = block.textColor ?? document.settings.textColor;
   const ff = block.fontFamily ?? headingFont(document);
   const p = document.settings.padding;
@@ -590,7 +623,7 @@ function renderHeadingBlock(block: HeadingBlock, document: EmailDocument) {
             </tr>`;
 }
 
-function renderParagraphBlock(block: ParagraphBlock, document: EmailDocument) {
+function renderParagraphBlock(block: ParagraphBlock, document: RenderDoc) {
   const textColor = block.textColor ?? document.settings.textColor;
   const ff = document.settings.fontFamily;
   const p = document.settings.padding;
@@ -604,7 +637,7 @@ function renderParagraphBlock(block: ParagraphBlock, document: EmailDocument) {
             </tr>`;
 }
 
-function renderVideoBlock(block: VideoBlock, document: EmailDocument) {
+function renderVideoBlock(block: VideoBlock, document: RenderDoc) {
   const p = document.settings.padding;
   return `
             <tr>
@@ -630,7 +663,7 @@ const SOCIAL_ASSET_BASE =
   (typeof process !== "undefined" ? process.env.APP_URL : undefined) ??
   "https://letterstack.site";
 
-function renderSocialBlock(block: SocialBlock, document: EmailDocument) {
+function renderSocialBlock(block: SocialBlock, document: RenderDoc) {
   const p = document.settings.padding;
   // Real brand icons as images — email clients drop inline SVG and icon
   // fonts, so these are the PNGs generated by scripts/generate-social-icons.ts
@@ -657,7 +690,7 @@ function renderSocialBlock(block: SocialBlock, document: EmailDocument) {
             </tr>`;
 }
 
-function renderLogoBlock(block: LogoBlock, document: EmailDocument) {
+function renderLogoBlock(block: LogoBlock, document: RenderDoc) {
   const p = document.settings.padding;
   if (!block.src) {
     return `<tr><td style="padding:16px ${p}px;height:60px;"></td></tr>`;
@@ -675,7 +708,7 @@ function renderLogoBlock(block: LogoBlock, document: EmailDocument) {
             </tr>`;
 }
 
-function renderFooterBlock(block: FooterBlock, document: EmailDocument) {
+function renderFooterBlock(block: FooterBlock, document: RenderDoc) {
   const p = document.settings.padding;
   if (isStyledFooter(block)) {
     const align = block.align ?? "center";
@@ -699,7 +732,7 @@ function renderFooterBlock(block: FooterBlock, document: EmailDocument) {
             </tr>`;
 }
 
-function renderColumnsBlock(block: ColumnsBlock, document: EmailDocument): string {
+function renderColumnsBlock(block: ColumnsBlock, document: RenderDoc): string {
   const p = document.settings.padding;
   const total = block.columns.reduce((sum, c) => sum + (c.width || 1), 0) || 1;
   const valign =
@@ -796,7 +829,7 @@ function renderColumnsBlock(block: ColumnsBlock, document: EmailDocument): strin
 
 function renderArticleCardBlock(
   block: ArticleCardBlock,
-  document: EmailDocument
+  document: RenderDoc
 ) {
   // Card styling (all optional): a framed table around the row.
   const card = hasCardStyle(block);
@@ -873,7 +906,7 @@ function hasCardStyle(block: ArticleCardBlock): boolean {
   );
 }
 
-function renderRawHtmlBlock(block: RawHtmlBlock, document: EmailDocument) {
+function renderRawHtmlBlock(block: RawHtmlBlock, document: RenderDoc) {
   return `
             <tr>
               <td style="padding:24px ${document.settings.padding}px;color:${block.textColor ?? document.settings.textColor};font-family:${document.settings.fontFamily};${textType(document, "body", "font-size:16px;line-height:1.6;")}">
@@ -977,7 +1010,7 @@ function stripOuterP(html: string): string {
  * passed in literally, so a document without a scale compiles byte for byte
  * as before.
  */
-function textType(document: EmailDocument, role: TypeRole, classic: string): string {
+function textType(document: RenderDoc, role: TypeRole, classic: string): string {
   const scale = document.settings.typeScale;
   return scale ? typeCss(scale[role]) : classic;
 }
@@ -1059,7 +1092,7 @@ function mergeStyle(tag: string, baseStyle: string, attrs: string): string {
 
 function getButtonColors(
   variant: ButtonVariant | undefined,
-  document: EmailDocument,
+  document: RenderDoc,
 ) {
   if (variant === "secondary") {
     return {
@@ -1105,7 +1138,7 @@ function getButtonItems(block: ButtonBlock) {
  */
 function renderButtonCell(
   button: { label: string; href: string; variant: ButtonVariant },
-  document: EmailDocument,
+  document: RenderDoc,
   full: boolean,
 ): string {
   const s = document.settings;
@@ -1132,7 +1165,7 @@ function renderButtonCell(
 function renderDesignedButtonCell(
   button: { label: string; href: string },
   design: ButtonDesign,
-  document: EmailDocument,
+  document: RenderDoc,
   full: boolean,
 ): string {
   const ff = document.settings.fontFamily;
@@ -1160,7 +1193,7 @@ function renderDesignedButtonCell(
                     </td>`;
 }
 
-function renderButtonBlock(block: ButtonBlock, document: EmailDocument) {
+function renderButtonBlock(block: ButtonBlock, document: RenderDoc) {
   const p = document.settings.padding;
   const full = block.fullWidth ?? false;
   const designed = isDesignedButton(block);

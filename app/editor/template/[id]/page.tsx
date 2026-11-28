@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { alertDialog } from "@/components/app-dialogs";
 import { EditorShell } from "@/components/editor/editor-shell";
 import { Spinner } from "@/components/ui/spinner";
-import { type EmailDocument } from "@/lib/email/document";
+import { normalizeDocument, type EmailDocument } from "@/lib/email/document";
 import { patchDocument, patchDocumentOnUnload } from "@/lib/editor/save-request";
 
 export default function EditTemplatePage() {
@@ -27,7 +27,10 @@ export default function EditTemplatePage() {
         const data = await r.json();
         if (data.ok && data.template) {
           versionRef.current = typeof data.version === "string" ? data.version : "";
-          setInitialDoc(data.template.document);
+          // Stored documents may be either version; the editor works on v2.
+          setInitialDoc(
+            data.template.document ? normalizeDocument(data.template.document) : null,
+          );
         } else {
           await alertDialog({ title: "Failed to load template" });
           router.push("/dashboard/templates");

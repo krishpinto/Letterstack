@@ -3,14 +3,14 @@
 import { HugeiconsIcon } from "@hugeicons/react";
 import { CheckmarkCircle01Icon } from "@hugeicons/core-free-icons";
 import { cn } from "@/lib/utils";
-import type { EmailDocument } from "@/lib/email/document";
+import { allBlocks, type EmailDocument } from "@/lib/email/document";
 
 export function OptimizePanel({ document }: { document: EmailDocument }) {
   const checks = [
     { label: "Add a subject line",             done: Boolean(document.subject) },
     { label: "Add preview text",               done: Boolean(document.settings.previewText) },
-    { label: "Add at least one content block", done: document.blocks.length > 0 },
-    { label: "Include a footer / unsubscribe", done: document.blocks.some((b) => b.type === "footer") },
+    { label: "Add at least one content block", done: allBlocks(document).length > 0 },
+    { label: "Include a footer / unsubscribe", done: allBlocks(document).some((b) => b.type === "footer") },
     { label: "Keep email under 100 KB",        done: true },
   ];
   const done = checks.filter((c) => c.done).length;

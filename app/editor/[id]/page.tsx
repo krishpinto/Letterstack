@@ -5,7 +5,12 @@ import { useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { EditorShell } from "@/components/editor/editor-shell";
-import { initialEmailDocument, type EmailDocument } from "@/lib/email/document";
+import {
+  initialEmailDocument,
+  normalizeDocument,
+  type EmailDocument,
+  type StoredEmailDocument,
+} from "@/lib/email/document";
 import { isCampaignEditable } from "@/lib/editor/campaign-editable";
 import {
   changedCampaignFields,
@@ -22,7 +27,7 @@ type Campaign = {
   fromName: string;
   fromEmail: string;
   status: string;
-  document: EmailDocument | null;
+  document: StoredEmailDocument | null;
 };
 
 export default function CampaignEditorPage() {
@@ -50,10 +55,9 @@ export default function CampaignEditorPage() {
         const loaded: Campaign = data.campaign;
         // A campaign without a design opens on the default document, but with
         // its own name and sender rather than the default's placeholders.
-        const doc = loaded.document ?? {
-          ...initialEmailDocument,
-          ...pickCampaignFields(loaded),
-        };
+        const doc: EmailDocument = loaded.document
+          ? normalizeDocument(loaded.document)
+          : { ...initialEmailDocument, ...pickCampaignFields(loaded) };
         versionRef.current = typeof data.version === "string" ? data.version : "";
         baselineRef.current = pickCampaignFields(doc);
         setInitialDoc(doc);

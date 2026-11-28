@@ -31,7 +31,7 @@ import { listVerifiedSendingDomains } from "@/db/sending-domains";
 import { getSharedSender, replyToForSend } from "@/db/shared-sender";
 import { isSharedDomainAddress } from "@/lib/send/shared-sender";
 import { compileEmailDocument } from "@/lib/email/compiler";
-import { normalizeDocument, type EmailDocument } from "@/lib/email/document";
+import { normalizeDocument, type StoredEmailDocument } from "@/lib/email/document";
 import { resolveTemplateVariables } from "@/lib/email/templates";
 import {
   personalizeUnsubscribe,
@@ -364,7 +364,7 @@ async function executeSendEmail(
   // Build the whole message before claiming the step, so nothing between the
   // claim and the SES call can fail except SES itself.
   const doc = normalizeDocument(
-    JSON.parse(JSON.stringify(template.document)) as EmailDocument,
+    JSON.parse(JSON.stringify(template.document)) as StoredEmailDocument,
   );
   resolveTemplateVariables(doc, {
     organization: shared?.organizationName || config.fromName || "our team",
