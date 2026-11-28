@@ -901,6 +901,19 @@ function CampaignEmptyState({
   );
 }
 
+// Opens the list as a plain dropdown under (or above) its trigger: the same
+// width as the trigger, at most 20rem tall, and never taller than the room
+// left in the viewport. The list scrolls inside itself.
+const DROPDOWN_CONTENT_CLASS =
+  "w-(--radix-select-trigger-width) max-h-[min(20rem,var(--radix-select-content-available-height))]";
+
+// Radix Select handles Escape on the document in the capture phase. The Base
+// UI dialog handles it later, in the bubble phase. Stop the event here so
+// Escape closes only the open list and leaves the dialog open.
+function keepDialogOpenOnEscape(event: KeyboardEvent) {
+  event.stopPropagation();
+}
+
 function CreateCampaignDialog({
   open,
   onOpenChange,
@@ -1044,9 +1057,13 @@ function CreateCampaignDialog({
               <SelectTrigger id="campaign-sender" className="w-full">
                 <SelectValue placeholder="Choose a sender" />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent
+                position="popper"
+                className={DROPDOWN_CONTENT_CLASS}
+                onEscapeKeyDown={keepDialogOpenOnEscape}
+              >
                 <SelectItem value="shared">
-                  {sharedFromEmail || "Shared LetterStack address"} — shared
+                  {sharedFromEmail || "Shared LetterStack address"} (shared)
                 </SelectItem>
                 {domains.map((entry) => (
                   <SelectItem
@@ -1054,8 +1071,8 @@ function CreateCampaignDialog({
                     value={entry.domain}
                     disabled={!entry.readyToSend}
                   >
-                    {entry.domain} — your domain
-                    {entry.readyToSend ? "" : " (pending verification)"}
+                    {entry.domain} (your domain
+                    {entry.readyToSend ? "" : ", pending verification"})
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -1080,7 +1097,7 @@ function CreateCampaignDialog({
             )}
             <FieldDescription>
               {domains.length > 0
-                ? "Pick any address name on your domain — updates, applications, hello…"
+                ? "Pick any address name on your domain, like updates, applications or hello."
                 : "Connect your own domain on the Domains page to send from a branded address."}
             </FieldDescription>
           </Field>
@@ -1091,8 +1108,14 @@ function CreateCampaignDialog({
               <SelectTrigger id="campaign-template" className="w-full">
                 <SelectValue placeholder="Choose a starting point" />
               </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="blank">Blank — start from scratch</SelectItem>
+              <SelectContent
+                position="popper"
+                className={DROPDOWN_CONTENT_CLASS}
+                onEscapeKeyDown={keepDialogOpenOnEscape}
+              >
+                <SelectGroup>
+                  <SelectItem value="blank">Blank (start from scratch)</SelectItem>
+                </SelectGroup>
                 <SelectGroup>
                   <SelectLabel>LetterStack templates</SelectLabel>
                   {PREBUILT_TEMPLATES.map((template) => (
