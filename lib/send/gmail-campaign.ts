@@ -7,15 +7,19 @@ import { clearCampaignHold, holdCampaign } from "@/db/campaigns";
 import { isSuppressedForOrganization } from "@/db/suppression";
 import {
   getMailbox,
+  getMailboxSendUsage,
   markMailboxError,
   pauseMailboxUntil,
   releaseMailboxQuota,
+  tryReserveMailboxQuota,
 } from "@/db/connected-mailboxes";
 import { releaseSendQuota } from "@/db/organizations";
 import { notifyCampaignPaused } from "@/lib/notifications/campaign-notifications";
 import { getValidAccessToken, MailboxReauthRequiredError } from "./gmail-auth";
 import { sendGmailMessage } from "./gmail";
 import { classifyGmailError, mailboxErrorMessage, type GmailErrorVerdict } from "./gmail-errors";
+import { GMAIL_WINDOW_MS, windowEndsAt } from "./gmail-limits";
+import { mailboxCapFor } from "./mailbox-cap";
 import { appBaseUrl, publishQstashJSON, qstashNotBefore } from "./qstash";
 import {
   personalizeUnsubscribe,
@@ -56,6 +60,13 @@ import {
  *     queued again for then. The campaign is held for "quota" meanwhile.
  *   - transient: QStash retries the chunk (RetryableSendError).
  *   - recipient: that one row fails with Gmail's reason; the run goes on.
+ *
+ * The mailbox's daily cap (lib/send/gmail-limits.ts) is reserved one row at
+ * a time, right before that row's send. A campaign bigger than what is left
+ * of today's allowance therefore just carries on into the next window: when
+ * the cap is reached the run halts with "daily_cap" and the same chunk is
+ * queued again for when the window ends. The monthly plan allowance is
+ * still reserved for the whole audience up front (dispatch-campaign.ts).
  */
 
 // Gmail's real constraint is roughly 1 message/second per account — a short
@@ -67,12 +78,22 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * The pause between one chunk ending and the next starting. With 15 rows at
+ * 1.1s each, a chunk takes about 20s, so this paces a run at roughly 14 a
+ * minute, about 850 an hour: a daily allowance goes out over a few hours
+ * instead of in one burst, which is what Gmail's own abuse checks look for.
+ */
+export const GMAIL_CHUNK_GAP_MS = 45_000;
+
 /** Why a run stopped early. Everything not yet sent is still "pending". */
 export type GmailHalt =
   /** The account can't send until it is reconnected. */
   | { kind: "reconnect"; message: string }
   /** Gmail's sending limit: try again at `until` (epoch ms). */
-  | { kind: "quota"; until: number };
+  | { kind: "quota"; until: number }
+  /** Our own daily cap for this account: carry on at `until` (epoch ms). */
+  | { kind: "daily_cap"; until: number; limit: number };
 
 export type GmailBatchResult = {
   sent: number;
@@ -89,7 +110,9 @@ export async function sendGmailCampaignBatch(
   mailboxId: string,
   campaignId?: string,
 ): Promise<GmailBatchResult> {
-  const tally: UnreachedTally = { unreached: 0 };
+  // unreached: rows that reserved both ceilings and never reached Gmail.
+  // orgOnly: suppressed rows, which never reserved the mailbox's cap.
+  const tally: GmailTally = { unreached: 0, orgOnly: 0 };
   try {
     return await sendGmailRows(
       content,
@@ -106,8 +129,13 @@ export async function sendGmailCampaignBatch(
       await releaseMailboxQuota(mailboxId, count);
       await releaseSendQuota(organizationId, count);
     });
+    await releaseUnreachedQuota({ unreached: tally.orgOnly }, (count) =>
+      releaseSendQuota(organizationId, count),
+    );
   }
 }
+
+type GmailTally = UnreachedTally & { orgOnly: number };
 
 /** The account can't send: say why on the mailbox, and halt for reconnect. */
 async function haltForReconnect(
@@ -128,7 +156,7 @@ async function sendGmailRows(
   organizationId: string,
   mailboxId: string,
   campaignId: string | undefined,
-  tally: UnreachedTally,
+  tally: GmailTally,
 ): Promise<GmailBatchResult> {
   let sent = 0;
   let failed = 0;
@@ -151,8 +179,9 @@ async function sendGmailRows(
     // This account hit Gmail's limit, maybe on another campaign. Wait it out.
     return done({ kind: "quota", until: mailbox.pausedUntil.getTime() });
   }
-  if (campaignId) await clearCampaignHold(campaignId, "quota");
+  if (campaignId) await clearCampaignHold(campaignId, ["quota", "daily_cap"]);
 
+  const cap = await mailboxCapFor(mailbox);
   // One token for the chunk: a chunk takes well under the hour it lives.
   let accessToken: string | null = null;
 
@@ -171,9 +200,26 @@ async function sendGmailRows(
       return releaseClaimAndThrow(row.id, err);
     }
     if (suppressed) {
-      if (await finishCampaignRecipient(row.id, "failed", "suppressed")) tally.unreached++;
+      if (await finishCampaignRecipient(row.id, "failed", "suppressed")) tally.orgOnly++;
       failed++;
       continue;
+    }
+
+    // This row's place in the mailbox's daily cap. Once it is used up, the
+    // rest of the campaign waits for the window to end.
+    let reserved: boolean;
+    try {
+      reserved = await tryReserveMailboxQuota(mailbox.id, 1, cap.limit);
+    } catch (err) {
+      return releaseClaimAndThrow(row.id, err);
+    }
+    if (!reserved) {
+      await returnCampaignRecipientToPending(row.id);
+      const usage = await getMailboxSendUsage(mailbox.id);
+      const until =
+        windowEndsAt(usage.windowStart, usage.used, Date.now())?.getTime() ??
+        Date.now() + GMAIL_WINDOW_MS;
+      return done({ kind: "daily_cap", until, limit: cap.limit });
     }
 
     const personalized = personalizeUnsubscribe(
@@ -213,17 +259,21 @@ async function sendGmailRows(
         case "reauth":
         case "scope":
         case "account":
-          // Not this recipient's fault: put the row back and stop.
+          // Not this recipient's fault: put the row back and stop. The row
+          // keeps its monthly reservation but gives back its daily one.
           await returnCampaignRecipientToPending(row.id);
+          await releaseMailboxQuota(mailbox.id, 1);
           return done(await haltForReconnect(mailbox.id, verdict, refreshDied));
         case "rate_limit": {
           const until = verdict.retryAt ?? Date.now();
           await returnCampaignRecipientToPending(row.id);
+          await releaseMailboxQuota(mailbox.id, 1);
           await pauseMailboxUntil(mailbox.id, new Date(until));
           return done({ kind: "quota", until });
         }
         case "transient":
           // Row back to pending, and QStash retries the chunk. Always throws.
+          await releaseMailboxQuota(mailbox.id, 1);
           await settleProviderError(row.id, err, { sent, failed, unrecorded }, { retryable: true });
           throw err;
         case "recipient":
@@ -261,13 +311,18 @@ export type GmailRunPayload = {
 
 type QueuedGmailPayload = GmailRunPayload & { campaignId: string; offset: number; dispatchKey: string };
 
-function publishGmailMessage(payload: QueuedGmailPayload, notBeforeMs?: number) {
+function publishGmailMessage(
+  payload: QueuedGmailPayload,
+  options: { notBeforeMs?: number; requeue?: boolean } = {},
+) {
   const base = gmailDeduplicationId(payload.campaignId, payload.dispatchKey, payload.offset);
+  const { notBeforeMs, requeue } = options;
   return publishQstashJSON({
     url: `${appBaseUrl()}/api/send/gmail-campaign-worker`,
-    // A chunk re-queued after a Gmail pause starts where it did before, so
-    // its id needs the pause time too, or QStash would drop it as a copy.
-    deduplicationId: notBeforeMs ? `${base}-p${Math.floor(notBeforeMs / 1000)}` : base,
+    // A chunk re-queued after a pause starts where it did before, so its id
+    // needs the pause time too, or QStash would drop it as a copy. A paced
+    // next chunk keeps the plain id, so a retried chunk still dedupes.
+    deduplicationId: requeue && notBeforeMs ? `${base}-p${Math.floor(notBeforeMs / 1000)}` : base,
     ...(notBeforeMs ? { notBefore: qstashNotBefore(notBeforeMs) } : {}),
     body: payload,
   });
@@ -349,12 +404,19 @@ export async function sendGmailChunk(payload: GmailRunPayload) {
     if (await holdCampaign(campaignId, "reconnect", null)) {
       await notifyCampaignPaused(campaignId, result.halt.message);
     }
-  } else if (campaignId && result.halt?.kind === "quota") {
-    await holdCampaign(campaignId, "quota", new Date(result.halt.until));
-    await publishGmailMessage({ ...payload, campaignId, offset, dispatchKey }, result.halt.until);
+  } else if (campaignId && (result.halt?.kind === "quota" || result.halt?.kind === "daily_cap")) {
+    const until = result.halt.until;
+    await holdCampaign(campaignId, result.halt.kind, new Date(until));
+    await publishGmailMessage(
+      { ...payload, campaignId, offset, dispatchKey },
+      { notBeforeMs: until, requeue: true },
+    );
     continued = true;
   } else if (campaignId && !result.halt && nextOffset !== null) {
-    await publishGmailMessage({ ...payload, campaignId, offset: nextOffset, dispatchKey });
+    await publishGmailMessage(
+      { ...payload, campaignId, offset: nextOffset, dispatchKey },
+      { notBeforeMs: Date.now() + GMAIL_CHUNK_GAP_MS },
+    );
     continued = true;
   }
 

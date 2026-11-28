@@ -18,11 +18,7 @@ import {
   startTrialClockOnFirstSend,
   tryReserveSendQuota,
 } from "@/db/organizations";
-import {
-  getMailbox,
-  releaseMailboxQuota,
-  tryReserveMailboxQuota,
-} from "@/db/connected-mailboxes";
+import { getMailbox } from "@/db/connected-mailboxes";
 import { listVerifiedSendingDomains } from "@/db/sending-domains";
 import { getSharedSender, replyToForSend } from "@/db/shared-sender";
 import { notifyAdminsOfCampaignSend } from "@/lib/admin-notify";
@@ -32,8 +28,7 @@ import { publishGmailRun } from "./gmail-campaign";
 import { settleCampaign } from "./qstash-worker";
 import { RESUME_COOLDOWN_MS } from "./send-policy";
 import { isAllowedFromEmail } from "./sender-identity";
-import { mailboxAllowance, mailboxCapFor } from "./mailbox-cap";
-import { PLAN_LIMITS } from "@/lib/plans/limits";
+
 import { isSharedDomainAddress, SHARED_SENDER_PAUSED_MESSAGE } from "./shared-sender";
 
 /**
@@ -155,26 +150,6 @@ function formatUtc(date: Date) {
   return `${day}, ${time} UTC`;
 }
 
-/** Why a Gmail send was refused for its daily cap, and what would help. */
-export function mailboxOverCapMessage(
-  count: number,
-  allowance: { limit: number; remaining: number; setBy: "plan" | "provider" },
-) {
-  const head =
-    `This send is ${count.toLocaleString()} emails but this Gmail account can send ` +
-    `${allowance.remaining.toLocaleString()} more in the next 24 hours`;
-  if (allowance.setBy === "plan") {
-    return (
-      `${head} (${allowance.limit.toLocaleString()} a day on the ${PLAN_LIMITS.free.label} plan). ` +
-      `Upgrade in Settings → Billing to send up to Gmail's own limit, or send to a smaller group.`
-    );
-  }
-  return (
-    `${head} (${allowance.limit.toLocaleString()} a day, just under Gmail's own limit). ` +
-    `Send to a smaller group, or send the rest tomorrow.`
-  );
-}
-
 async function gmailChannel(campaign: Campaign, actingUserId?: string): Promise<Channel> {
   if (!campaign.mailboxId) {
     throw new SendRefusedError("This campaign isn't set to send through a connected Gmail account");
@@ -225,26 +200,13 @@ async function gmailChannel(campaign: Campaign, actingUserId?: string): Promise<
   };
 
   return {
-    async reserve(count) {
-      // Two ceilings, both enforced: the mailbox's own daily cap (checked
-      // first — cheaper to fail) and the org's monthly plan allowance.
-      // Skipping the second would let one connected mailbox send far more
-      // per month than the org's plan allows.
-      const cap = await mailboxCapFor(mailbox);
-      if (!(await tryReserveMailboxQuota(mailbox.id, count, cap.limit))) {
-        throw new SendRefusedError(mailboxOverCapMessage(count, await mailboxAllowance(mailbox)));
-      }
-      try {
-        await reserveOrgQuota(campaign.organizationId, count);
-      } catch (err) {
-        await releaseMailboxQuota(mailbox.id, count);
-        throw err;
-      }
-    },
-    async release(count) {
-      await releaseMailboxQuota(mailbox.id, count);
-      await releaseSendQuota(campaign.organizationId, count);
-    },
+    // Only the monthly plan allowance is reserved up front, for the whole
+    // audience. The account's daily cap is reserved one row at a time as
+    // the run sends (gmail-campaign.ts), so a campaign bigger than one
+    // day's allowance carries on into the next window instead of being
+    // refused.
+    reserve: (count) => reserveOrgQuota(campaign.organizationId, count),
+    release: (count) => releaseSendQuota(campaign.organizationId, count),
     queue: async (dispatchKey) =>
       publishGmailRun({
         content,
@@ -464,11 +426,9 @@ export async function failCampaign(
   if (!(await markCampaignFailed(campaignId, reason, from))) return false;
 
   if (campaign.status === "sending") {
+    // Pending Gmail rows hold no daily reservation: that is taken per send.
     const unsent = await failAllPendingForCampaign(campaignId, reason);
     await releaseSendQuota(campaign.organizationId, unsent);
-    if (campaign.senderType === "mailbox" && campaign.mailboxId) {
-      await releaseMailboxQuota(campaign.mailboxId, unsent);
-    }
   }
 
   await notifyCampaignFailed(campaignId, reason);

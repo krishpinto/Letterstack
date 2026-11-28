@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { getCampaignForUser } from "@/db/campaigns";
 import { campaignProgress } from "@/db/campaign-recipients";
 import { getMailbox } from "@/db/connected-mailboxes";
+import { mailboxCapFor } from "@/lib/send/mailbox-cap";
 import { currentUserId } from "@/lib/auth-helpers";
 
 export const runtime = "nodejs";
@@ -25,6 +26,7 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
       campaignProgress(id),
       campaign.senderType === "mailbox" && campaign.mailboxId ? getMailbox(campaign.mailboxId) : null,
     ]);
+    const cap = mailbox ? await mailboxCapFor(mailbox) : null;
     return NextResponse.json({
       ok: true,
       campaign: {
@@ -40,7 +42,9 @@ export async function GET(_request: Request, ctx: { params: Promise<{ id: string
         holdReason: campaign.holdReason,
         holdUntil: campaign.holdUntil,
         // So the page can tell "reconnect first" from "ready to resume".
-        mailbox: mailbox ? { email: mailbox.email, status: mailbox.status } : null,
+        mailbox: mailbox
+          ? { email: mailbox.email, status: mailbox.status, dailyLimit: cap?.limit ?? null }
+          : null,
       },
       progress,
     });
