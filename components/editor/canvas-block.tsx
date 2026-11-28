@@ -250,13 +250,14 @@ function ColumnPresetCell({
           style={{
             color: textColor,
             ...scaleStyle(s.typeScale, "h3", { fontSize: 18, fontWeight: 800, lineHeight: 1.25 }),
+            fontFamily: s.headingFontFamily,
             marginBottom: 8,
           }}
         />
       ) : (
         <h3
           className="mb-2 text-lg font-extrabold leading-tight"
-          style={{ color: textColor, ...scaleStyle(s.typeScale, "h3", {}) }}
+          style={{ color: textColor, ...scaleStyle(s.typeScale, "h3", {}), fontFamily: s.headingFontFamily }}
           dangerouslySetInnerHTML={previewHtml(stripOuterP(column.heading))}
         />
       )}

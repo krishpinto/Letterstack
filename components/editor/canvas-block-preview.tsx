@@ -279,7 +279,13 @@ export function CanvasBlockPreview({
         letterSpacing: inherited.letterSpacing,
       };
       return (
-        <div style={{ padding: `24px ${s.padding}px 12px`, textAlign: block.align, fontFamily: s.fontFamily }}>
+        <div
+          style={{
+            padding: `24px ${s.padding}px 12px`,
+            textAlign: block.align,
+            fontFamily: block.fontFamily ?? s.headingFontFamily ?? s.fontFamily,
+          }}
+        >
           {editable ? (
             <RichTextEditor
               value={block.text}
@@ -353,13 +359,14 @@ export function CanvasBlockPreview({
               style={{
                 color: textColor,
                 ...scaleStyle(s.typeScale, "h1", { fontSize: 26, fontWeight: 800, lineHeight: 1.14 }),
+                fontFamily: s.headingFontFamily,
                 marginBottom: 12,
               }}
             />
           ) : (
             <h2
               className="mb-3 text-[26px] font-extrabold leading-tight"
-              style={{ color: textColor, ...scaleStyle(s.typeScale, "h1", {}) }}
+              style={{ color: textColor, ...scaleStyle(s.typeScale, "h1", {}), fontFamily: s.headingFontFamily }}
               dangerouslySetInnerHTML={previewHtml(stripOuterP(block.heading))}
             />
           )}
@@ -440,13 +447,14 @@ export function CanvasBlockPreview({
                   style={{
                     color: textColor,
                     ...scaleStyle(s.typeScale, "h3", { fontSize: 16, fontWeight: 800, lineHeight: 1.25 }),
+                    fontFamily: s.headingFontFamily,
                     marginBottom: 8,
                   }}
                 />
               ) : (
                 <h3
                   className="mb-2 text-base font-extrabold leading-tight"
-                  style={{ color: textColor, ...scaleStyle(s.typeScale, "h3", {}) }}
+                  style={{ color: textColor, ...scaleStyle(s.typeScale, "h3", {}), fontFamily: s.headingFontFamily }}
                   dangerouslySetInnerHTML={previewHtml(stripOuterP(block.headline))}
                 />
               )}
@@ -527,7 +535,7 @@ export function CanvasBlockPreview({
                 ) : null}
                 <h3
                   className="mb-2 text-lg font-extrabold leading-tight"
-                  style={{ color: textColor, ...scaleStyle(s.typeScale, "h3", {}) }}
+                  style={{ color: textColor, ...scaleStyle(s.typeScale, "h3", {}), fontFamily: s.headingFontFamily }}
                   dangerouslySetInnerHTML={previewHtml(stripOuterP(column.heading))}
                 />
                 <div

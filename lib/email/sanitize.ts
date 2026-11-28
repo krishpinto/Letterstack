@@ -330,6 +330,7 @@ function sanitizeSettings(raw: unknown): EmailDocumentSettings {
   // Set from the input only — never from the defaults, so a document without
   // a scale keeps compiling with the classic sizes.
   settings.typeScale = sanitizeTypeScale(input.typeScale);
+  settings.headingFontFamily = safeFontFamily(input.headingFontFamily);
   settings.shadowEnabled =
     typeof input.shadowEnabled === "boolean"
       ? input.shadowEnabled
@@ -427,6 +428,7 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
           block.fontWeight === undefined
             ? undefined
             : Math.round(safeNumber(block.fontWeight, 400, 100, 900) / 100) * 100,
+        fontFamily: safeFontFamily(block.fontFamily),
       };
     case "paragraph":
       return { ...block, ...base, type: "paragraph", body: sanitizeEmailHtml(block.body), align };

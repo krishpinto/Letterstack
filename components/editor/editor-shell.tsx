@@ -50,6 +50,7 @@ import {
 import { FormattingToolbar } from "@/components/editor/formatting-toolbar"
 import { SortableBlockList } from "@/components/editor/sortable-block-list"
 import { StylesPanel } from "@/components/editor/styles-panel"
+import { useWebFonts } from "@/components/editor/font-select"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -1674,6 +1675,12 @@ function EmailCanvas({
   inspectorOpen: boolean
   onCloseInspector: () => void
 }) {
+  // Web fonts the document uses, loaded so the canvas shows them.
+  useWebFonts([
+    document.settings.fontFamily,
+    document.settings.headingFontFamily,
+    ...document.blocks.map((block) => (block.type === "heading" ? block.fontFamily : undefined)),
+  ])
   return (
     <section
       className="flex min-h-0 flex-1 overflow-hidden [&_.ls-hover-drag-handle]:hidden [&_.ls-selected-block-highlight]:shadow-[inset_0_0_0_2px_var(--primary),0_0_0_3px_color-mix(in_oklch,var(--primary),transparent_78%)]"

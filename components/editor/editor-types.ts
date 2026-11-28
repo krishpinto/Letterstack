@@ -18,13 +18,8 @@ import type { EmailBlock } from "@/lib/email/document";
 export type PreviewMode = "desktop" | "mobile";
 export type ActivePanel = "blocks" | "sections" | "styles" | "optimize" | null;
 
-export const FONT_FAMILIES = [
-  { label: "Arial",        value: "Arial, Helvetica, sans-serif" },
-  { label: "Georgia",      value: "Georgia, 'Times New Roman', serif" },
-  { label: "Trebuchet MS", value: "'Trebuchet MS', Tahoma, sans-serif" },
-  { label: "Verdana",      value: "Verdana, Geneva, sans-serif" },
-  { label: "Tahoma",       value: "Tahoma, Verdana, sans-serif" },
-];
+/** Every font the editor offers: web-safe stacks and web fonts. */
+export { FONT_OPTIONS as FONT_FAMILIES } from "@/lib/email/fonts";
 
 export const BLOCK_LABELS: Record<EmailBlock["type"], string> = {
   text:        "Text",

@@ -65,6 +65,7 @@ import { headingTypeStyle, type HeadingLevel } from "@/lib/email/typography";
 import { BLOCK_LABELS } from "./editor-types";
 import { ImageUploadInput } from "./image-upload-input";
 import { TypeOverrideFields } from "./type-scale-fields";
+import { FontSelect } from "./font-select";
 
 /**
  * Blocks whose text "Text color" actually recolours, in the canvas and in
@@ -328,6 +329,12 @@ function HeadingBlockFields({
         fontSize={block.fontSize}
         fontWeight={block.fontWeight}
         onChange={(patch) => onChange((b) => ({ ...b, ...patch }) as HeadingBlock)}
+      />
+      <FontSelect
+        label="Font"
+        value={block.fontFamily}
+        inheritLabel="Theme heading font"
+        onChange={(fontFamily) => onChange((b) => ({ ...b, fontFamily }) as HeadingBlock)}
       />
       <AlignmentField value={block.align} onChange={(align) => onChange((b) => ({ ...b, align }) as HeadingBlock)} />
     </>

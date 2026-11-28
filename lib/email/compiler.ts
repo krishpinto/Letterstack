@@ -14,6 +14,7 @@ import type {
   TextBlock,
   VideoBlock,
 } from "./document";
+import { googleFontsHref } from "./fonts";
 import { htmlToText, linkText } from "./plain-text";
 import { normalizeImageUrl, normalizeLinkUrl, sanitizeEmailDocument } from "./sanitize";
 import { getEmailContainerShadow } from "./shadow";
@@ -35,9 +36,10 @@ export function compileEmailDocument(input: EmailDocument): CompiledEmail {
   // Sanitized on every compile, not only on save: documents stored before
   // write-time sanitizing existed are still sent and previewed, and this is
   // the one function every preview and every send goes through.
-  const document = withAttributeSafeStyles(
-    withNormalizedUrls(sanitizeEmailDocument(input)),
-  );
+  const clean = withNormalizedUrls(sanitizeEmailDocument(input));
+  // Read before the style values are attribute-escaped below.
+  const fontsHref = googleFontsHref(usedFontStacks(clean));
+  const document = withAttributeSafeStyles(clean);
   const body = document.blocks
     .map((block) => renderBlock(block, document))
     .join("");
@@ -53,7 +55,7 @@ export function compileEmailDocument(input: EmailDocument): CompiledEmail {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="x-apple-disable-message-reformatting">
-    <title>${escapeHtml(document.name)}</title>
+    <title>${escapeHtml(document.name)}</title>${fontsHref ? webFontLink(fontsHref) : ""}
     <!--[if mso]>
     <noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript>
     <![endif]-->
@@ -99,6 +101,32 @@ export function compileEmailDocument(input: EmailDocument): CompiledEmail {
   ]);
 
   return { html, text };
+}
+
+/**
+ * The web-font stylesheet, hidden from Outlook on Windows: when it sees a web
+ * font it cannot load, it ignores the rest of the stack and falls back to
+ * Times New Roman. Behind the conditional it never sees it and uses the
+ * stack's web-safe fallback, as Gmail does.
+ */
+function webFontLink(href: string): string {
+  return `
+    <!--[if !mso]><!--><link href="${escapeAttribute(href)}" rel="stylesheet" type="text/css"><!--<![endif]-->`;
+}
+
+/** Every font-family list the email uses: theme body and heading fonts, and
+ *  per-heading overrides. */
+function usedFontStacks(document: EmailDocument): (string | undefined)[] {
+  return [
+    document.settings.fontFamily,
+    document.settings.headingFontFamily,
+    ...document.blocks.map((block) => (block.type === "heading" ? block.fontFamily : undefined)),
+  ];
+}
+
+/** The theme's heading font: its own when set, otherwise the body font. */
+function headingFont(document: EmailDocument): string {
+  return document.settings.headingFontFamily ?? document.settings.fontFamily;
 }
 
 export function compilePlainText(input: EmailDocument) {
@@ -198,6 +226,7 @@ const BLOCK_STYLE_FIELDS = [
   "textColor",
   "borderColor",
   "columnBackgroundColor",
+  "fontFamily",
 ] as const;
 
 /**
@@ -323,7 +352,7 @@ function renderTextBlock(block: TextBlock, document: EmailDocument) {
 
   const headingHtml = stripOuterP(block.heading);
   const bodyType = textType(document, "body", "font-size:16px;line-height:1.65;");
-  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale);
+  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily);
   const headingType = textType(
     document,
     "h1",
@@ -334,7 +363,7 @@ function renderTextBlock(block: TextBlock, document: EmailDocument) {
             <tr>
               <td align="${block.align}" style="padding:28px ${p}px 18px ${p}px;">
                 ${eyebrow}
-                <h1 style="margin:0 0 12px 0;color:${textColor};font-family:${ff};${headingType}">${headingHtml}</h1>
+                <h1 style="margin:0 0 12px 0;color:${textColor};font-family:${headingFont(document)};${headingType}">${headingHtml}</h1>
                 <div style="margin:0;color:${textColor};font-family:${ff};${bodyType}">${bodyHtml}</div>
               </td>
             </tr>`;
@@ -342,7 +371,7 @@ function renderTextBlock(block: TextBlock, document: EmailDocument) {
 
 function renderHeadingBlock(block: HeadingBlock, document: EmailDocument) {
   const textColor = block.textColor ?? document.settings.textColor;
-  const ff = document.settings.fontFamily;
+  const ff = block.fontFamily ?? headingFont(document);
   const p = document.settings.padding;
   const scale = document.settings.typeScale;
   let type: string;
@@ -384,7 +413,7 @@ function renderParagraphBlock(block: ParagraphBlock, document: EmailDocument) {
   const ff = document.settings.fontFamily;
   const p = document.settings.padding;
   const bodyType = textType(document, "body", "font-size:16px;line-height:1.65;");
-  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale);
+  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily);
   return `
             <tr>
               <td align="${block.align}" style="padding:8px ${p}px 16px ${p}px;">
@@ -531,7 +560,7 @@ function renderColumnsBlock(block: ColumnsBlock, document: EmailDocument): strin
       const eyebrow = column.eyebrow
         ? `<p style="margin:0 0 6px 0;color:${document.settings.accentColor};font-family:${ff};font-size:11px;font-weight:700;letter-spacing:0;text-transform:uppercase;">${escapeHtml(column.eyebrow)}</p>`
         : "";
-      const bodyHtml = styleBodyHtml(column.body, textColor, ff, columnBodyType, document.settings.typeScale);
+      const bodyHtml = styleBodyHtml(column.body, textColor, ff, columnBodyType, document.settings.typeScale, document.settings.headingFontFamily);
       const cta =
         column.showCta && (column.linkLabel || column.linkUrl)
           ? `<a${hrefAttr(column.linkUrl)} style="color:${document.settings.linkColor};font-family:${ff};font-size:13px;font-weight:700;text-decoration:none;">${escapeHtml(column.linkLabel || "Learn more")} →</a>`
@@ -539,7 +568,7 @@ function renderColumnsBlock(block: ColumnsBlock, document: EmailDocument): strin
       const inner = `
                         ${image}
                         ${eyebrow}
-                        <h3 style="margin:0 0 8px 0;color:${textColor};font-family:${ff};${columnHeadingType}">${stripOuterP(column.heading)}</h3>
+                        <h3 style="margin:0 0 8px 0;color:${textColor};font-family:${headingFont(document)};${columnHeadingType}">${stripOuterP(column.heading)}</h3>
                         <div style="margin:0 0 ${cta ? "12px" : "0"} 0;color:${textColor};font-family:${ff};${columnBodyType}">${bodyHtml}</div>
                         ${cta}`;
       return `
@@ -578,7 +607,7 @@ function renderArticleCardBlock(
   const ff = document.settings.fontFamily;
   const headlineType = textType(document, "h3", "font-size:18px;line-height:1.3;font-weight:800;");
   const bodyType = textType(document, "small", "font-size:14px;line-height:1.6;");
-  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale);
+  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily);
   const showCta = block.showCta ?? Boolean(block.linkUrl);
   const ctaStyle = block.ctaStyle ?? "link";
   const cta =
@@ -590,7 +619,7 @@ function renderArticleCardBlock(
 
   const textCell = `
                     <td width="60%" valign="top" style="padding:0 0 0 ${block.imagePosition === "left" ? "16" : "0"}px;">
-                      <h2 style="margin:0 0 10px 0;color:${textColor};font-family:${ff};${headlineType}">${stripOuterP(block.headline)}</h2>
+                      <h2 style="margin:0 0 10px 0;color:${textColor};font-family:${headingFont(document)};${headlineType}">${stripOuterP(block.headline)}</h2>
                       <div style="margin:0 0 14px 0;color:${textColor};font-family:${ff};${bodyType}">${bodyHtml}</div>
                       ${cta}
                     </td>`;
@@ -729,10 +758,14 @@ function styleBodyHtml(
   fontFamily: string,
   type: string,
   scale?: TypeScale,
+  headingFontFamily?: string,
 ): string {
   const base = `color:${color};font-family:${fontFamily};${type}`;
-  const h2Type = scale ? typeCss(scale.h2) : "font-size:20px;font-weight:800;";
-  const h3Type = scale ? typeCss(scale.h3) : "font-size:16px;font-weight:700;";
+  // Only written when the theme has its own heading font, so documents
+  // without one keep their exact output.
+  const headingFontDecl = headingFontFamily ? `font-family:${headingFontFamily};` : "";
+  const h2Type = (scale ? typeCss(scale.h2) : "font-size:20px;font-weight:800;") + headingFontDecl;
+  const h3Type = (scale ? typeCss(scale.h3) : "font-size:16px;font-weight:700;") + headingFontDecl;
   return html
     .replace(
       /<p(\s[^>]*)?>(?!<\/p>)/g,

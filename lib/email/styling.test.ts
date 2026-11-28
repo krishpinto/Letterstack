@@ -94,3 +94,53 @@ describe("type scale", () => {
     });
   });
 });
+
+describe("fonts", () => {
+  const INTER = "Inter, Arial, Helvetica, sans-serif";
+  const PLAYFAIR = "'Playfair Display', Georgia, 'Times New Roman', serif";
+
+  it("adds no font stylesheet when only web-safe fonts are used", () => {
+    const { html } = compileEmailDocument(doc([block("heading")]));
+    expect(html).not.toContain("fonts.googleapis.com");
+  });
+
+  it("links the web fonts in use, hidden from Outlook", () => {
+    const { html } = compileEmailDocument(
+      doc([block("heading")], { fontFamily: INTER, headingFontFamily: PLAYFAIR }),
+    );
+    expect(html).toContain(
+      '<!--[if !mso]><!--><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&amp;family=Playfair+Display:wght@400;500;600;700;800;900&amp;display=swap" rel="stylesheet" type="text/css"><!--<![endif]-->',
+    );
+  });
+
+  it("uses the heading font for headings and the body font for body text", () => {
+    const { html } = compileEmailDocument(
+      doc(
+        [block("heading", { text: "<p>Title</p>" }), block("paragraph", { body: "<p>Copy</p>" })],
+        { fontFamily: INTER, headingFontFamily: PLAYFAIR },
+      ),
+    );
+    const page = parse(html);
+    const [heading, body] = [...page.querySelectorAll<HTMLElement>("td > div")];
+    expect(heading.style.fontFamily).toContain("Playfair Display");
+    expect(body.style.fontFamily).toContain("Inter");
+  });
+
+  it("lets one heading pick its own font, and links it", () => {
+    const { html } = compileEmailDocument(
+      doc([block("heading", { fontFamily: "Lora, Georgia, 'Times New Roman', serif" })]),
+    );
+    expect(html).toContain("family=Lora");
+    expect(html).toContain("font-family:Lora, Georgia, &#039;Times New Roman&#039;, serif;");
+  });
+
+  it("drops a font list that could escape its declaration", () => {
+    const clean = sanitizeEmailDocument(
+      doc([block("heading", { fontFamily: "Arial;background:url(x)" })], {
+        headingFontFamily: "x;color:red",
+      }),
+    );
+    expect(clean.settings.headingFontFamily).toBeUndefined();
+    expect((clean.blocks[0] as { fontFamily?: string }).fontFamily).toBeUndefined();
+  });
+});

@@ -22,7 +22,7 @@ import {
   type EmailDocumentSettings,
 } from "@/lib/email/document";
 import themePresets from "@/lib/email/theme-presets.json";
-import { FONT_FAMILIES } from "./editor-types";
+import { FontSelect } from "./font-select";
 import { OptionToggle } from "./inspector-controls";
 import { TypeScaleFields } from "./type-scale-fields";
 
@@ -169,24 +169,21 @@ export function StylesPanel({
           </AccordionTrigger>
           <AccordionContent className="h-auto px-4 pb-4">
             <div className="flex flex-col gap-3">
-              <Field>
-                <FieldLabel>Font family</FieldLabel>
-                <Select
-                  value={s.fontFamily}
-                  onValueChange={(v) => set("fontFamily", v)}
-                >
-                  <SelectTrigger className="h-8 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {FONT_FAMILIES.map((f) => (
-                      <SelectItem key={f.value} value={f.value} className="text-xs">
-                        {f.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+              <FontSelect
+                label="Body font"
+                value={s.fontFamily}
+                onChange={(v) => set("fontFamily", v ?? s.fontFamily)}
+              />
+              <FontSelect
+                label="Heading font"
+                value={s.headingFontFamily}
+                inheritLabel="Same as body"
+                onChange={(v) => set("headingFontFamily", v)}
+              />
+              <p className="text-[11px] leading-snug text-muted-foreground">
+                Web fonts show in Apple Mail and iOS Mail. Gmail and Outlook
+                don&apos;t load them and show the fallback font instead.
+              </p>
               <StyleColorRow
                 label="Text color"
                 value={s.textColor}

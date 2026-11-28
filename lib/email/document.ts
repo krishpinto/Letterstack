@@ -43,6 +43,8 @@ export type EmailDocumentSettings = {
    * always has, so older documents compile unchanged.
    */
   typeScale?: TypeScale;
+  /** Optional font-family list for headings; the body font when unset. */
+  headingFontFamily?: string;
 };
 
 export type EmailBlock =
@@ -86,6 +88,8 @@ export type HeadingBlock = BaseBlock<"heading"> & {
   fontSize?: number;
   /** 100–900; overrides the type scale for this heading. */
   fontWeight?: number;
+  /** Font-family list; overrides the theme heading font for this heading. */
+  fontFamily?: string;
 };
 
 export type ParagraphBlock = BaseBlock<"paragraph"> & {
