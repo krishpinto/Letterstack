@@ -1,4 +1,8 @@
 @import "tailwindcss";
+/* animate-in / animate-out / fade-in-0 / zoom-in-95 / animate-accordion-down
+   and the other utilities the shadcn components use. Without this import
+   they compile to nothing. */
+@import "tw-animate-css";
 
 /* Onborda ships its overlay/pointer markup with Tailwind classes of its own
    (z-[900], z-[950], max-w-[100%] …). Tailwind only emits classes it can see,
@@ -7,6 +11,35 @@
 @source "../node_modules/onborda/dist";
 
 @custom-variant dark (&:is(.dark *));
+
+/* The radix-nova components write data-open:animate-in. Tailwind's own
+   data-open variant matches [data-open], but Radix sets data-state="open",
+   so the enter and exit animations never applied. These two variants match
+   both forms (Base UI sets data-open). Copied from shadcn/tailwind.css. */
+@custom-variant data-open {
+  &:where([data-state="open"]),
+  &:where([data-open]:not([data-open="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-closed {
+  &:where([data-state="closed"]),
+  &:where([data-closed]:not([data-closed="false"])) {
+    @slot;
+  }
+}
+
+/* tw-animate-css has no reduced-motion handling. With animation: none,
+   Radix also skips waiting for an exit animation and closes at once. */
+@media (prefers-reduced-motion: reduce) {
+  [class*="animate-in"],
+  [class*="animate-out"],
+  [class*="animate-accordion-"],
+  [class*="animate-collapsible-"] {
+    animation: none !important;
+  }
+}
 
 :root {
   --background: oklch(1.0000 0 0);
