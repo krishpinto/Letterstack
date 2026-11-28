@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/krishpinto/Letterstack/security/advisories/new
+    about: Report security problems privately. Do not open a public issue. See SECURITY.md.
+  - name: Security policy
+    url: https://github.com/krishpinto/Letterstack/blob/main/SECURITY.md
+    about: What is in scope and how reports are handled.
