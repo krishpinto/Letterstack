@@ -73,9 +73,12 @@ function SectionSeam({
 }) {
   return (
     <div className={cn("group/seam relative z-40 flex justify-center", edge === "bottom" ? "h-12" : "h-0")}>
+      {/* A hover area around the button, narrow so it never covers a section
+          tab, and before the button so it never covers the button either. */}
+      {edge !== "bottom" && <div className="absolute left-1/2 -top-3 h-6 w-48 -translate-x-1/2" />}
       <div
         className={cn(
-          "absolute inset-x-0 flex items-center justify-center",
+          "pointer-events-none absolute inset-x-0 flex items-center justify-center",
           edge === "bottom" ? "top-3" : "-top-3",
           // The bottom seam is always visible: it is how a first section is added.
           edge === "bottom" ? "opacity-100" : "opacity-0 transition-opacity group-hover/seam:opacity-100 focus-within:opacity-100",
@@ -85,14 +88,12 @@ function SectionSeam({
         <button
           type="button"
           onClick={() => onAdd(index)}
-          className="relative inline-flex h-6 items-center gap-1 rounded-full border bg-card px-2.5 text-[11px] font-medium text-muted-foreground shadow-sm transition-colors hover:border-primary/50 hover:text-foreground"
+          className="pointer-events-auto relative inline-flex h-6 items-center gap-1 rounded-full border bg-card px-2.5 text-[11px] font-medium text-muted-foreground shadow-sm transition-colors hover:border-primary/50 hover:text-foreground"
         >
           <HugeiconsIcon icon={Add01Icon} strokeWidth={2} className="size-3" />
           Add section
         </button>
       </div>
-      {/* A taller invisible hit area so the seam is easy to find. */}
-      {edge !== "bottom" && <div className="absolute inset-x-0 -top-3 h-6" />}
     </div>
   );
 }

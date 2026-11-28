@@ -1247,6 +1247,11 @@ export function cloneSection(section: EmailSection): EmailSection {
   return { ...rest, id: createId(), blocks: rest.blocks.map(cloneBlock) };
 }
 
+/** A duplicate placed next to the original, named so the two can be told apart. */
+function duplicateOf(section: EmailSection): EmailSection {
+  return { ...cloneSection(section), name: `${section.name} copy`.slice(0, 80) };
+}
+
 /** Insert a section at `index` (0 is the top). */
 export function insertSection(
   document: EmailDocument,
@@ -1272,7 +1277,7 @@ export function moveSection(document: EmailDocument, from: number, to: number): 
 export function duplicateSection(document: EmailDocument, sectionId: string): EmailDocument {
   const index = document.sections.findIndex((s) => s.id === sectionId);
   if (index < 0) return document;
-  return insertSection(document, index + 1, cloneSection(document.sections[index]));
+  return insertSection(document, index + 1, duplicateOf(document.sections[index]));
 }
 
 /** Remove a section. The last one is never removed: an email always has one. */

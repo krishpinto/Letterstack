@@ -63,6 +63,7 @@ describe("section operations", () => {
     const dup = duplicateSection(doc, "b");
     expect(dup.sections).toHaveLength(4);
     expect(dup.sections[2].id).not.toBe("b");
+    expect(dup.sections[2].name).toBe(`${doc.sections[1].name} copy`);
     expect(dup.sections[2].blocks[0].id).not.toBe(doc.sections[1].blocks[0].id);
     expect(dup.sections[2].blocks[0].type).toBe(doc.sections[1].blocks[0].type);
 
