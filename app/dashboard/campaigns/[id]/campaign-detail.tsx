@@ -94,10 +94,10 @@ export type CampaignData = {
   /** Set by the send pipeline when status is "failed". */
   failureReason?: string | null;
   /** Why a sending Gmail campaign is paused. See db/schema.ts campaigns. */
-  holdReason?: "reconnect" | "quota" | null;
+  holdReason?: "reconnect" | "quota" | "daily_cap" | null;
   holdUntil?: string | null;
   /** The connected Gmail account, for a Gmail campaign. */
-  mailbox?: { email: string; status: string } | null;
+  mailbox?: { email: string; status: string; dailyLimit?: number | null } | null;
   htmlSnapshot: string;
   document: EmailDocument | null;
 };
@@ -1175,6 +1175,31 @@ export function CampaignDetail({
             {campaign.holdUntil
               ? <>Sending carries on by itself at <span className="font-medium text-foreground">{formatWithTimeZone(campaign.holdUntil)}</span>. </>
               : "Sending carries on by itself once Gmail allows it. "}
+            You don&apos;t need to do anything.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {campaign.status === "sending" && campaign.holdReason === "daily_cap" && (
+        <Alert>
+          <CalendarClockIcon data-icon="inline-start" />
+          <AlertTitle>Today&apos;s Gmail allowance is used up</AlertTitle>
+          <AlertDescription>
+            {campaign.mailbox?.email ?? "This Gmail account"} sends up to{" "}
+            {campaign.mailbox?.dailyLimit?.toLocaleString() ?? "its daily limit"} emails a day,
+            so this campaign goes out over more than one day.{" "}
+            {progressRemaining.toLocaleString()} recipients are waiting
+            {campaign.holdUntil ? (
+              <>
+                {" "}and the next ones go out at{" "}
+                <span className="font-medium text-foreground">
+                  {formatWithTimeZone(campaign.holdUntil)}
+                </span>
+                .
+              </>
+            ) : (
+              "."
+            )}{" "}
             You don&apos;t need to do anything.
           </AlertDescription>
         </Alert>
