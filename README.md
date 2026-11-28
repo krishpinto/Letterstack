@@ -90,11 +90,22 @@ cp .env.example .env.local
 
 ### 2. Configure
 
-Open `.env.local` and set `DATABASE_URL` to your Neon connection string
-(Neon console → your project → **Connect**). That is the only required
-value for local development. Each variable in
-[`.env.example`](.env.example) has a comment that says what it does and
-whether it is required.
+Open `.env.local` and set the two required values:
+
+- `DATABASE_URL`: your Neon connection string (Neon console → your
+  project → **Connect**).
+- `AUTH_SECRET`: a random string. Generate one with
+  `openssl rand -base64 32`, or with Node:
+
+  ```bash
+  node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+  ```
+
+  Do not leave it empty. With `AUTH_SECRET=` and no value, every
+  signed-in page fails with `MissingSecret`.
+
+Each variable in [`.env.example`](.env.example) has a comment that says
+what it does and whether it is required.
 
 The other values are empty or harmless `example.com` placeholders. Add the
 keys for a feature when you work on it. To open `/admin`, put the address
@@ -142,7 +153,7 @@ npx tsx scripts/seed-demo-workspace.ts --confirm-host=<host it printed>
 
 ### What works without keys
 
-With only `DATABASE_URL` set, you can sign up, create workspaces, use the
+With only `DATABASE_URL` and `AUTH_SECRET` set, you can sign up, create workspaces, use the
 editor and templates, import contacts, manage folders, build signup forms
 and automations, and open every dashboard page.
 
