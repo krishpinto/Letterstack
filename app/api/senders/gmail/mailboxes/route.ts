@@ -30,6 +30,7 @@ export async function GET() {
         limitSetBy: allowance.setBy,
         sentToday: allowance.used,
         resetsAt: allowance.resetsAt,
+        connectedVia: row.connectedVia,
         createdAt: row.createdAt,
       };
     }),
