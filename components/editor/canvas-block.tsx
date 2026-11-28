@@ -13,7 +13,7 @@ import { CanvasBlockPreview, scaleStyle } from "./canvas-block-preview";
 import { RichTextEditor } from "./rich-text-editor";
 import { previewHtml } from "./preview-html";
 import {
-  CANVAS_ROOT_CONTAINER,
+  sectionIdOfContainer,
   useCanvas,
 } from "./canvas-context";
 
@@ -36,10 +36,13 @@ export function InsertIndicator() {
 export function CanvasBlock({
   block,
   total,
+  removable,
   containerId,
 }: {
   block: EmailBlock;
   total: number;
+  /** Overrides "not the only block here" for whether Delete is offered. */
+  removable?: boolean;
   containerId: string;
 }) {
   const ctx = useCanvas();
@@ -47,8 +50,8 @@ export function CanvasBlock({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: block.id, data: { kind: "block", containerId } });
 
-  const isTopLevel = containerId === CANVAS_ROOT_CONTAINER;
-  const canRemove = !isTopLevel || total > 1;
+  const isTopLevel = sectionIdOfContainer(containerId) !== null;
+  const canRemove = removable ?? (!isTopLevel || total > 1);
 
   return (
     <div

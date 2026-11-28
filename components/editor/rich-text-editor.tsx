@@ -74,6 +74,13 @@ export function RichTextEditor({
   defaultTextType?: FormattingTextType;
   defaultFontSize?: string;
 }) {
+  // The value this editor was last given. TipTap can report an update whose
+  // HTML is exactly that (a remount, or content synced in from outside);
+  // passing it on would record an edit that changes nothing, which also
+  // throws away the redo history.
+  const valueRef = React.useRef(value);
+  valueRef.current = value;
+
   // Slash menu state
   const [slashMenu, setSlashMenu] = React.useState<SlashMenuState | null>(null);
   const slashMenuRef = React.useRef<SlashMenuState | null>(null);
@@ -144,7 +151,8 @@ export function RichTextEditor({
     content: value || "<p></p>",
     editable,
     onUpdate: ({ editor }) => {
-      onChange?.(editor.getHTML());
+      const html = editor.getHTML();
+      if (html !== valueRef.current) onChange?.(html);
     },
     editorProps: {
       attributes: { class: "focus:outline-none" },

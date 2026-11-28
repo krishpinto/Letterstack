@@ -17,7 +17,6 @@ import {
 import type { EmailBlock } from "@/lib/email/document";
 
 export type PreviewMode = "desktop" | "mobile";
-export type ActivePanel = "blocks" | "sections" | "styles" | "optimize" | null;
 
 /** Every font the editor offers: web-safe stacks and web fonts. */
 export { FONT_OPTIONS as FONT_FAMILIES } from "@/lib/email/fonts";
