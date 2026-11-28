@@ -28,3 +28,14 @@ export function useGoogleSignIn() {
   return { pending, start };
 }
 
+/**
+ * Text for the `?error=` code Auth.js puts on /login (pages.error in
+ * lib/auth.ts). Null when there is no code.
+ */
+export function authErrorMessage(code: string | null): string | null {
+  if (!code) return null;
+  if (code === "AccessDenied") {
+    return "Google didn't confirm that email address, so we couldn't sign you in with it.";
+  }
+  return "Sign-in didn't finish. Please try again.";
+}

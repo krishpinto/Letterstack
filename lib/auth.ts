@@ -91,6 +91,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   session: { strategy: "jwt" },
   pages: {
     signIn: "/login",
+    // Without this, a failed Google callback lands on Auth.js's own
+    // "server configuration" page (served as a 500). /login reads ?error=.
+    error: "/login",
   },
   callbacks: {
     async signIn({ account, profile }) {

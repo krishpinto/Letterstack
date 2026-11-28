@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { useGoogleSignIn } from "@/lib/google-sign-in";
+import { authErrorMessage, useGoogleSignIn } from "@/lib/google-sign-in";
 import { safeCallbackPath } from "@/lib/safe-redirect";
 
 // Mirrors GOOGLE_AUTH_ENABLED in lib/auth.ts.
@@ -61,9 +61,13 @@ function LoginForm() {
   const callbackPath = useCallbackPath();
   const [email, setEmail] = useState(searchParams.get("email") ?? "");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [formError, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const google = useGoogleSignIn();
+  // A failed Google sign-in comes back as ?error=; it gives way to the form's
+  // own message once the person tries again.
+  const error =
+    formError ?? (loading ? null : authErrorMessage(searchParams.get("error")));
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
