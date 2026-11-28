@@ -11,7 +11,7 @@ import { CampaignsPanel } from "@/components/admin/campaigns-panel";
 import { UsersPanel } from "@/components/admin/users-panel";
 import { cn } from "@/lib/utils";
 
-// Founder-only admin console (krish + Ethan, via ADMIN_EMAILS). Not linked
+// Founder-only admin console (allowlist in ADMIN_EMAILS). Not linked
 // from anywhere in the product — bookmark /admin.
 //
 // Three tabs, because the page answers three unrelated questions. Analytics
