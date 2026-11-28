@@ -135,8 +135,14 @@ const ACCESS_TOKEN_REFRESH_MARGIN_MS = 5 * 60_000;
  * `error` and throws MailboxReauthRequiredError so the caller can stop
  * cleanly rather than treat it as an ordinary send failure.
  */
-export async function getValidAccessToken(mailbox: ConnectedMailbox): Promise<string> {
+export async function getValidAccessToken(
+  mailbox: ConnectedMailbox,
+  // Skip the cached token: Gmail just answered 401 with it, which happens
+  // when access is revoked or the password changes while it is in date.
+  options: { forceRefresh?: boolean } = {},
+): Promise<string> {
   const stillFresh =
+    !options.forceRefresh &&
     mailbox.accessToken &&
     mailbox.accessTokenExpiresAt &&
     mailbox.accessTokenExpiresAt.getTime() - Date.now() > ACCESS_TOKEN_REFRESH_MARGIN_MS;

@@ -201,6 +201,8 @@ export async function claimCampaignForSending(
       sentAt: new Date(),
       lastDispatchedAt: sql`now()`,
       failureReason: null,
+      holdReason: null,
+      holdUntil: null,
     })
     .where(and(eq(campaigns.id, id), inArray(campaigns.status, [...from])))
     .returning({ dispatchedAt: campaigns.lastDispatchedAt });
@@ -221,7 +223,8 @@ export async function claimDispatchRound(id: string, cooldownMs: number): Promis
   const seconds = Math.max(1, Math.floor(cooldownMs / 1000));
   const [row] = await db
     .update(campaigns)
-    .set({ lastDispatchedAt: sql`now()` })
+    // A new round replaces whatever paused the last one.
+    .set({ lastDispatchedAt: sql`now()`, holdReason: null, holdUntil: null })
     .where(
       and(
         eq(campaigns.id, id),
@@ -280,6 +283,46 @@ export async function markCampaignFailed(
     .where(and(eq(campaigns.id, id), inArray(campaigns.status, [...from])))
     .returning({ id: campaigns.id });
   return rows.length > 0;
+}
+
+export type CampaignHoldReason = "reconnect" | "quota";
+
+/**
+ * Pause a sending campaign with a reason its owner can see. Returns whether
+ * this call moved it into this reason, so a notification for it goes out
+ * once even when QStash delivers twice. A repeat with the same reason only
+ * moves holdUntil.
+ */
+export async function holdCampaign(
+  id: string,
+  reason: CampaignHoldReason,
+  until: Date | null,
+): Promise<boolean> {
+  const rows = await db
+    .update(campaigns)
+    .set({ holdReason: reason, holdUntil: until })
+    .where(
+      and(
+        eq(campaigns.id, id),
+        eq(campaigns.status, "sending"),
+        sql`${campaigns.holdReason} is distinct from ${reason}`,
+      ),
+    )
+    .returning({ id: campaigns.id });
+  if (rows.length > 0) return true;
+  await db
+    .update(campaigns)
+    .set({ holdUntil: until })
+    .where(and(eq(campaigns.id, id), eq(campaigns.holdReason, reason)));
+  return false;
+}
+
+/** Lift a hold once sending picks up again. Only that reason is cleared. */
+export async function clearCampaignHold(id: string, reason: CampaignHoldReason): Promise<void> {
+  await db
+    .update(campaigns)
+    .set({ holdReason: null, holdUntil: null })
+    .where(and(eq(campaigns.id, id), eq(campaigns.holdReason, reason)));
 }
 
 /**

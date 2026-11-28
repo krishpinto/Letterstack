@@ -120,6 +120,19 @@ export async function markMailboxError(id: string, lastError: string) {
     .where(eq(connectedMailboxes.id, id));
 }
 
+/**
+ * Gmail refused a send for its sending limit: keep every campaign off this
+ * account until `until`. Never moves an existing pause earlier.
+ */
+export async function pauseMailboxUntil(id: string, until: Date) {
+  await db
+    .update(connectedMailboxes)
+    .set({
+      pausedUntil: sql`greatest(coalesce(${connectedMailboxes.pausedUntil}, ${until.toISOString()}::timestamptz), ${until.toISOString()}::timestamptz)`,
+    })
+    .where(eq(connectedMailboxes.id, id));
+}
+
 /** Revoke locally — used alongside actually revoking the token with Google (see lib/send/gmail-auth.ts). */
 export async function markMailboxRevoked(id: string) {
   await db

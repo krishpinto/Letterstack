@@ -3,12 +3,19 @@ import {
   finishCampaignRecipient,
   returnCampaignRecipientToPending,
 } from "@/db/campaign-recipients";
+import { clearCampaignHold, holdCampaign } from "@/db/campaigns";
 import { isSuppressedForOrganization } from "@/db/suppression";
-import { getMailbox, releaseMailboxQuota } from "@/db/connected-mailboxes";
+import {
+  getMailbox,
+  markMailboxError,
+  pauseMailboxUntil,
+  releaseMailboxQuota,
+} from "@/db/connected-mailboxes";
 import { releaseSendQuota } from "@/db/organizations";
 import { getValidAccessToken, MailboxReauthRequiredError } from "./gmail-auth";
 import { sendGmailMessage } from "./gmail";
-import { appBaseUrl, publishQstashJSON } from "./qstash";
+import { classifyGmailError, mailboxErrorMessage, type GmailErrorVerdict } from "./gmail-errors";
+import { appBaseUrl, publishQstashJSON, qstashNotBefore } from "./qstash";
 import {
   personalizeUnsubscribe,
   unsubscribeOneClickUrl,
@@ -34,34 +41,43 @@ import {
 /**
  * Gmail's own send path — deliberately separate functions from
  * send-campaign.ts rather than a branch inside it. The two differ in kind,
- * not just configuration: an expired Gmail token has to halt the whole
- * batch (see MailboxReauthRequiredError below), where SES's per-recipient
- * catch-and-continue would instead mismark dozens of people "failed" for
- * what is really one problem. See the Gmail Sending plan for the full
- * reasoning.
+ * not just configuration: a Gmail account that can't send has to halt the
+ * whole run, where SES's per-recipient catch-and-continue would instead
+ * mismark dozens of people "failed" for what is really one problem.
+ *
+ * Every Gmail error goes through classifyGmailError (./gmail-errors.ts):
+ *   - reauth, scope, account: the account can't send. The row goes back to
+ *     pending, the mailbox is marked "error", and the run halts. The
+ *     campaign is held for "reconnect" until its owner reconnects and
+ *     presses Resume.
+ *   - rate_limit: Gmail's sending limit. The row goes back to pending, the
+ *     mailbox is paused until Gmail's retry time, and the same chunk is
+ *     queued again for then. The campaign is held for "quota" meanwhile.
+ *   - transient: QStash retries the chunk (RetryableSendError).
+ *   - recipient: that one row fails with Gmail's reason; the run goes on.
  */
 
 // Gmail's real constraint is roughly 1 message/second per account — a short
 // gap between sends, not a batch size, since (unlike SES) there's no
 // multi-message fan-out for a Gmail campaign at all; see publishGmailRun.
 const SEND_GAP_MS = 1100;
-const RATE_LIMIT_BACKOFF_MS = 3000;
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function isRateLimitError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err);
-  return message.includes("429") || message.toLowerCase().includes("rate limit");
-}
+/** Why a run stopped early. Everything not yet sent is still "pending". */
+export type GmailHalt =
+  /** The account can't send until it is reconnected. */
+  | { kind: "reconnect"; message: string }
+  /** Gmail's sending limit: try again at `until` (epoch ms). */
+  | { kind: "quota"; until: number };
 
 export type GmailBatchResult = {
   sent: number;
   failed: number;
   unrecorded: number;
-  /** True if the run stopped early because the mailbox needs reconnecting. */
-  haltedForReconnect: boolean;
+  halt: GmailHalt | null;
 };
 
 export async function sendGmailCampaignBatch(
@@ -70,10 +86,19 @@ export async function sendGmailCampaignBatch(
   userId: string,
   organizationId: string,
   mailboxId: string,
+  campaignId?: string,
 ): Promise<GmailBatchResult> {
   const tally: UnreachedTally = { unreached: 0 };
   try {
-    return await sendGmailRows(content, recipientIds, userId, organizationId, mailboxId, tally);
+    return await sendGmailRows(
+      content,
+      recipientIds,
+      userId,
+      organizationId,
+      mailboxId,
+      campaignId,
+      tally,
+    );
   } finally {
     // Both ceilings were reserved for these rows; give both back.
     await releaseUnreachedQuota(tally, async (count) => {
@@ -83,25 +108,52 @@ export async function sendGmailCampaignBatch(
   }
 }
 
+/** The account can't send: say why on the mailbox, and halt for reconnect. */
+async function haltForReconnect(
+  mailboxId: string,
+  verdict: GmailErrorVerdict,
+  alreadyMarked: boolean,
+): Promise<GmailHalt> {
+  const message = mailboxErrorMessage(verdict);
+  // getValidAccessToken marks the mailbox itself for a dead refresh token.
+  if (!alreadyMarked) await markMailboxError(mailboxId, message);
+  return { kind: "reconnect", message };
+}
+
 async function sendGmailRows(
   content: FrozenContent,
   recipientIds: string[],
   userId: string,
   organizationId: string,
   mailboxId: string,
+  campaignId: string | undefined,
   tally: UnreachedTally,
 ): Promise<GmailBatchResult> {
   let sent = 0;
   let failed = 0;
   let unrecorded = 0;
   const base = appBaseUrl();
+  const done = (halt: GmailHalt | null): GmailBatchResult => ({ sent, failed, unrecorded, halt });
 
   const mailbox = await getMailbox(mailboxId);
-  if (!mailbox) {
-    // Shouldn't happen — dispatchCampaign already checked it exists — but
-    // leaving everything pending is the safe failure mode either way.
-    return { sent, failed, unrecorded, haltedForReconnect: false };
+  if (!mailbox || mailbox.status !== "active") {
+    // Disconnected, or another run already found it broken. Leave every row
+    // pending so a Resume after reconnecting picks up from here.
+    return done({
+      kind: "reconnect",
+      message:
+        mailbox?.lastError ||
+        "The Gmail account for this campaign was disconnected. Reconnect it to keep sending.",
+    });
   }
+  if (mailbox.pausedUntil && mailbox.pausedUntil.getTime() > Date.now()) {
+    // This account hit Gmail's limit, maybe on another campaign. Wait it out.
+    return done({ kind: "quota", until: mailbox.pausedUntil.getTime() });
+  }
+  if (campaignId) await clearCampaignHold(campaignId, "quota");
+
+  // One token for the chunk: a chunk takes well under the hour it lives.
+  let accessToken: string | null = null;
 
   for (const id of recipientIds) {
     // Claimed one at a time, right before its own send — see
@@ -123,60 +175,62 @@ async function sendGmailRows(
       continue;
     }
 
-    try {
-      const personalized = personalizeUnsubscribe(
-        content,
-        unsubscribePageUrl(base, organizationId, userId, row.email),
-      );
-      const sendOnce = async () => {
-        const accessToken = await getValidAccessToken(mailbox);
-        await sendGmailMessage(accessToken, {
-          to: row.email,
-          subject: content.subject,
-          html: personalized.html,
-          text: personalized.text,
-          fromName: content.fromName,
-          fromEmail: mailbox.email,
-          replyTo: content.replyTo,
-          listUnsubscribeUrl: unsubscribeOneClickUrl(base, organizationId, userId, row.email),
-        });
-      };
+    const personalized = personalizeUnsubscribe(
+      content,
+      unsubscribePageUrl(base, organizationId, userId, row.email),
+    );
+    const message = {
+      to: row.email,
+      subject: content.subject,
+      html: personalized.html,
+      text: personalized.text,
+      fromName: content.fromName,
+      fromEmail: mailbox.email,
+      replyTo: content.replyTo,
+      listUnsubscribeUrl: unsubscribeOneClickUrl(base, organizationId, userId, row.email),
+    };
 
+    try {
+      accessToken ??= await getValidAccessToken(mailbox);
       try {
-        await sendOnce();
+        await sendGmailMessage(accessToken, message);
       } catch (err) {
-        // Gmail's own rate limiter, not a rejected message — back off once
-        // and retry within this invocation rather than failing the
-        // recipient over a transient throttle.
-        if (isRateLimitError(err)) {
-          await sleep(RATE_LIMIT_BACKOFF_MS);
-          await sendOnce();
-        } else {
-          throw err;
-        }
+        // A 401 with an in-date token: access was revoked or the password
+        // changed. Refresh once. If the refresh token is dead too, that
+        // throws MailboxReauthRequiredError, handled below.
+        if (classifyGmailError(err, Date.now()).kind !== "reauth") throw err;
+        accessToken = await getValidAccessToken(mailbox, { forceRefresh: true });
+        await sendGmailMessage(accessToken, message);
       }
     } catch (err) {
-      if (err instanceof MailboxReauthRequiredError) {
-        // Not a per-recipient failure — the whole mailbox is down. Put this
-        // row back and stop, leaving everything from here on "pending", so a
-        // Resume after reconnecting picks up exactly where this left off
-        // instead of every remaining recipient reading as a bounce.
-        await returnCampaignRecipientToPending(row.id);
-        return { sent, failed, unrecorded, haltedForReconnect: true };
+      const refreshDied = err instanceof MailboxReauthRequiredError;
+      const verdict: GmailErrorVerdict = refreshDied
+        ? { kind: "reauth", reason: err.message }
+        : classifyGmailError(err, Date.now());
+
+      switch (verdict.kind) {
+        case "reauth":
+        case "scope":
+        case "account":
+          // Not this recipient's fault: put the row back and stop.
+          await returnCampaignRecipientToPending(row.id);
+          return done(await haltForReconnect(mailbox.id, verdict, refreshDied));
+        case "rate_limit": {
+          const until = verdict.retryAt ?? Date.now();
+          await returnCampaignRecipientToPending(row.id);
+          await pauseMailboxUntil(mailbox.id, new Date(until));
+          return done({ kind: "quota", until });
+        }
+        case "transient":
+          // Row back to pending, and QStash retries the chunk. Always throws.
+          await settleProviderError(row.id, err, { sent, failed, unrecorded }, { retryable: true });
+          throw err;
+        case "recipient":
+          if (await finishCampaignRecipient(row.id, "failed", verdict.reason)) tally.unreached++;
+          failed++;
+          await sleep(SEND_GAP_MS);
+          continue;
       }
-      // Still rate-limited after the backoff above, a 5xx, or a network
-      // failure: the row goes back to pending and QStash retries the run.
-      // Anything else fails this one recipient with Gmail's reason.
-      const refused = await settleProviderError(
-        row.id,
-        err,
-        { sent, failed, unrecorded },
-        { retryable: isRateLimitError(err) },
-      );
-      if (refused) tally.unreached++;
-      failed++;
-      await sleep(SEND_GAP_MS);
-      continue;
     }
 
     if (await recordSent(row.id)) sent++;
@@ -184,7 +238,7 @@ async function sendGmailRows(
     await sleep(SEND_GAP_MS);
   }
 
-  return { sent, failed, unrecorded, haltedForReconnect: false };
+  return done(null);
 }
 
 /**
@@ -204,10 +258,16 @@ export type GmailRunPayload = {
   dispatchKey?: string;
 };
 
-function publishGmailMessage(payload: GmailRunPayload & { campaignId: string; offset: number; dispatchKey: string }) {
+type QueuedGmailPayload = GmailRunPayload & { campaignId: string; offset: number; dispatchKey: string };
+
+function publishGmailMessage(payload: QueuedGmailPayload, notBeforeMs?: number) {
+  const base = gmailDeduplicationId(payload.campaignId, payload.dispatchKey, payload.offset);
   return publishQstashJSON({
     url: `${appBaseUrl()}/api/send/gmail-campaign-worker`,
-    deduplicationId: gmailDeduplicationId(payload.campaignId, payload.dispatchKey, payload.offset),
+    // A chunk re-queued after a Gmail pause starts where it did before, so
+    // its id needs the pause time too, or QStash would drop it as a copy.
+    deduplicationId: notBeforeMs ? `${base}-p${Math.floor(notBeforeMs / 1000)}` : base,
+    ...(notBeforeMs ? { notBefore: qstashNotBefore(notBeforeMs) } : {}),
     body: payload,
   });
 }
@@ -254,19 +314,22 @@ export async function publishGmailRun(input: {
  *
  * A whole run used to be one invocation: up to 450 recipients at 1.1s or
  * more each, against a function limit of 60s, so long runs were killed
- * partway through, leaving one row stuck "sending" and the rest waiting for
- * a QStash retry that would be killed the same way. GMAIL_CHUNK_SIZE keeps
- * every invocation well inside the limit.
+ * partway through. GMAIL_CHUNK_SIZE keeps every invocation well inside it.
  *
  * The next chunk is queued after this one finishes, never before, so the
  * run stays serial. Its deduplication id depends only on where it starts,
  * so a retried chunk queues the same next message and QStash drops the
- * copy. A run halted for reconnecting queues nothing; Resume starts a new
- * run over whatever is still pending.
+ * copy.
+ *
+ * A halted chunk queues no next chunk. For "reconnect" the campaign is held
+ * until Resume starts a new run. For "quota" the same chunk is queued again
+ * for when Gmail allows sending; it re-claims only rows still pending.
  */
 export async function sendGmailChunk(payload: GmailRunPayload) {
   const ids = payload.campaignRecipientIds ?? [];
-  const { chunk, nextOffset } = nextGmailChunk(ids, payload.offset ?? 0, GMAIL_CHUNK_SIZE);
+  const offset = payload.offset ?? 0;
+  const dispatchKey = payload.dispatchKey ?? "legacy";
+  const { chunk, nextOffset } = nextGmailChunk(ids, offset, GMAIL_CHUNK_SIZE);
 
   const result = await sendGmailCampaignBatch(
     payload.content,
@@ -274,16 +337,19 @@ export async function sendGmailChunk(payload: GmailRunPayload) {
     payload.userId,
     payload.organizationId,
     payload.mailboxId,
+    payload.campaignId,
   );
 
+  const campaignId = payload.campaignId;
   let continued = false;
-  if (!result.haltedForReconnect && nextOffset !== null && payload.campaignId) {
-    await publishGmailMessage({
-      ...payload,
-      campaignId: payload.campaignId,
-      offset: nextOffset,
-      dispatchKey: payload.dispatchKey ?? "legacy",
-    });
+  if (campaignId && result.halt?.kind === "reconnect") {
+    await holdCampaign(campaignId, "reconnect", null);
+  } else if (campaignId && result.halt?.kind === "quota") {
+    await holdCampaign(campaignId, "quota", new Date(result.halt.until));
+    await publishGmailMessage({ ...payload, campaignId, offset, dispatchKey }, result.halt.until);
+    continued = true;
+  } else if (campaignId && !result.halt && nextOffset !== null) {
+    await publishGmailMessage({ ...payload, campaignId, offset: nextOffset, dispatchKey });
     continued = true;
   }
 
