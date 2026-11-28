@@ -25,9 +25,18 @@ vi.mock("@/db/organizations", () => ({
 }));
 vi.mock("@/db/connected-mailboxes", () => ({
   getMailbox: vi.fn(),
-  getMailboxSendUsage: vi.fn(),
   releaseMailboxQuota: vi.fn(),
   tryReserveMailboxQuota: vi.fn(),
+}));
+vi.mock("./mailbox-cap", () => ({
+  mailboxCapFor: vi.fn(async () => ({ limit: 450, setBy: "provider" })),
+  mailboxAllowance: vi.fn(async () => ({
+    limit: 50,
+    setBy: "plan",
+    used: 45,
+    remaining: 5,
+    resetsAt: null,
+  })),
 }));
 vi.mock("@/lib/admin-notify", () => ({ notifyAdminsOfCampaignSend: vi.fn() }));
 vi.mock("@/db/sending-domains", () => ({ listVerifiedSendingDomains: vi.fn() }));
@@ -346,6 +355,17 @@ describe("sender checks", () => {
 
     expect(result.outcome).toBe("started");
     expect(publishGmailRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("reserves against the plan-aware cap, and says what would raise it when refused", async () => {
+    vi.mocked(getCampaign).mockResolvedValue(gmailCampaign as never);
+    vi.mocked(tryReserveMailboxQuota).mockResolvedValue(false);
+
+    const refusal = dispatchCampaign("c1", "now", "u1");
+    await expect(refusal).rejects.toThrow(SendRefusedError);
+    await expect(refusal).rejects.toThrow("5 more in the next 24 hours (50 a day on the Free plan). Upgrade");
+    expect(tryReserveMailboxQuota).toHaveBeenCalledWith("m1", expect.any(Number), 450);
+    expect(tryReserveSendQuota).not.toHaveBeenCalled();
   });
 
   it("refuses another member's mailbox, before reserving", async () => {

@@ -20,7 +20,6 @@ import {
 } from "@/db/organizations";
 import {
   getMailbox,
-  getMailboxSendUsage,
   releaseMailboxQuota,
   tryReserveMailboxQuota,
 } from "@/db/connected-mailboxes";
@@ -33,6 +32,8 @@ import { publishGmailRun } from "./gmail-campaign";
 import { settleCampaign } from "./qstash-worker";
 import { RESUME_COOLDOWN_MS } from "./send-policy";
 import { isAllowedFromEmail } from "./sender-identity";
+import { mailboxAllowance, mailboxCapFor } from "./mailbox-cap";
+import { PLAN_LIMITS } from "@/lib/plans/limits";
 import { isSharedDomainAddress, SHARED_SENDER_PAUSED_MESSAGE } from "./shared-sender";
 
 /**
@@ -147,6 +148,26 @@ async function sesChannel(campaign: Campaign): Promise<Channel> {
   };
 }
 
+/** Why a Gmail send was refused for its daily cap, and what would help. */
+export function mailboxOverCapMessage(
+  count: number,
+  allowance: { limit: number; remaining: number; setBy: "plan" | "provider" },
+) {
+  const head =
+    `This send is ${count.toLocaleString()} emails but this Gmail account can send ` +
+    `${allowance.remaining.toLocaleString()} more in the next 24 hours`;
+  if (allowance.setBy === "plan") {
+    return (
+      `${head} (${allowance.limit.toLocaleString()} a day on the ${PLAN_LIMITS.free.label} plan). ` +
+      `Upgrade in Settings → Billing to send up to Gmail's own limit, or send to a smaller group.`
+    );
+  }
+  return (
+    `${head} (${allowance.limit.toLocaleString()} a day, just under Gmail's own limit). ` +
+    `Send to a smaller group, or send the rest tomorrow.`
+  );
+}
+
 async function gmailChannel(campaign: Campaign, actingUserId?: string): Promise<Channel> {
   if (!campaign.mailboxId) {
     throw new SendRefusedError("This campaign isn't set to send through a connected Gmail account");
@@ -192,14 +213,9 @@ async function gmailChannel(campaign: Campaign, actingUserId?: string): Promise<
       // first — cheaper to fail) and the org's monthly plan allowance.
       // Skipping the second would let one connected mailbox send far more
       // per month than the org's plan allows.
-      if (!(await tryReserveMailboxQuota(mailbox.id, count))) {
-        const usage = await getMailboxSendUsage(mailbox.id);
-        const remaining = Math.max(0, usage.limit - usage.used);
-        throw new SendRefusedError(
-          `This send is ${count.toLocaleString()} emails but your Gmail account can only send ` +
-            `${remaining.toLocaleString()} more today (its own ${usage.limit.toLocaleString()}/day limit). ` +
-            `Try a smaller list, or send the rest tomorrow.`,
-        );
+      const cap = await mailboxCapFor(mailbox);
+      if (!(await tryReserveMailboxQuota(mailbox.id, count, cap.limit))) {
+        throw new SendRefusedError(mailboxOverCapMessage(count, await mailboxAllowance(mailbox)));
       }
       try {
         await reserveOrgQuota(campaign.organizationId, count);

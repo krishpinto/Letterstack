@@ -47,6 +47,13 @@ export type PlanLimits = {
    * no cap.
    */
   signupForms: number;
+  /**
+   * Emails one connected Gmail account may send in any 24 hours. Infinity
+   * means Gmail's own limit is the only cap: the account's provider cap
+   * (lib/send/gmail-limits.ts) still applies. These sends also count
+   * towards emailsPerMonth, like every other send.
+   */
+  gmailSendsPerDay: number;
 
   // ── Presentation. Read by the pricing page and the billing panel. ──
 
@@ -85,6 +92,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     workspaces: 1,
     apiRequestsPerMonth: 0,
     signupForms: 1,
+    gmailSendsPerDay: 50,
     rank: 0,
     blurb: "Build a real campaign and send it to a small test list.",
     monthlyPrice: 0,
@@ -102,6 +110,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     workspaces: 3,
     apiRequestsPerMonth: 10_000,
     signupForms: Number.POSITIVE_INFINITY,
+    gmailSendsPerDay: Number.POSITIVE_INFINITY,
     rank: 1,
     blurb: "For a newsletter going out to a few thousand people.",
     monthlyPrice: 1_000,
@@ -116,6 +125,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     workspaces: 5,
     apiRequestsPerMonth: 50_000,
     signupForms: Number.POSITIVE_INFINITY,
+    gmailSendsPerDay: Number.POSITIVE_INFINITY,
     rank: 2,
     blurb: "For orgs sending to a larger list, more than once a month.",
     monthlyPrice: 2_500,
@@ -140,6 +150,7 @@ export const PLAN_LIMITS: Record<PlanKey, PlanLimits> = {
     workspaces: 10,
     apiRequestsPerMonth: 250_000,
     signupForms: Number.POSITIVE_INFINITY,
+    gmailSendsPerDay: Number.POSITIVE_INFINITY,
     rank: 3,
     blurb: "For high-volume senders who need room past Growth.",
     monthlyPrice: null,
