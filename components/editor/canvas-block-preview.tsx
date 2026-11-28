@@ -24,6 +24,31 @@ import {
 import { htmlToText } from "@/lib/email/plain-text";
 import { safeColor, safeFontFamily } from "@/lib/email/sanitize";
 import { socialIconSrc, socialLabel } from "@/lib/email/social";
+import {
+  headingTypeStyle,
+  type TypeRole,
+  type TypeScale,
+} from "@/lib/email/typography";
+
+/**
+ * Canvas type for one role: the document's type scale when it has one,
+ * otherwise `classic` — the canvas's own long-standing values, so documents
+ * without a scale look exactly as they did.
+ */
+export function scaleStyle(
+  scale: TypeScale | undefined,
+  role: TypeRole,
+  classic: React.CSSProperties,
+): React.CSSProperties {
+  if (!scale) return classic;
+  const t = scale[role];
+  return {
+    fontSize: t.size,
+    fontWeight: t.weight,
+    lineHeight: t.lineHeight,
+    letterSpacing: t.letterSpacing,
+  };
+}
 
 function stripOuterP(html: string): string {
   const stripped = html.replace(/^<p[^>]*>([\s\S]*?)<\/p>\s*$/i, "$1").trim();
@@ -182,7 +207,7 @@ function getButtonItems(block: ButtonBlock) {
 }
 
 function getHeadingTextType(level: HeadingBlock["level"]): FormattingTextType {
-  return level === 1 ? "h1" : level === 2 ? "h2" : "h3";
+  return level <= 1 ? "h1" : level === 2 ? "h2" : "h3";
 }
 
 export function CanvasBlockPreview({
@@ -245,7 +270,14 @@ export function CanvasBlockPreview({
         </div>
       );
 
-    case "heading":
+    case "heading": {
+      const inherited = headingTypeStyle(s.typeScale, block.level);
+      const headingType: React.CSSProperties = {
+        fontSize: block.fontSize ?? inherited.size,
+        fontWeight: block.fontWeight ?? inherited.weight,
+        lineHeight: inherited.lineHeight,
+        letterSpacing: inherited.letterSpacing,
+      };
       return (
         <div style={{ padding: `24px ${s.padding}px 12px`, textAlign: block.align, fontFamily: s.fontFamily }}>
           {editable ? (
@@ -254,18 +286,18 @@ export function CanvasBlockPreview({
               onChange={(html) => onUpdateBlock!((b) => ({ ...b, text: html }) as HeadingBlock)}
               editable
               defaultTextType={getHeadingTextType(block.level)}
-              defaultFontSize={DEFAULT_FONT_SIZE_BY_TEXT_TYPE[getHeadingTextType(block.level)]}
-              style={{ color: textColor, fontSize: block.level === 1 ? 32 : block.level === 2 ? 24 : 18, fontWeight: 800, lineHeight: 1.2 }}
+              defaultFontSize={`${block.fontSize ?? inherited.size}px`}
+              style={{ color: textColor, ...headingType }}
             />
           ) : (
             <div
-              className="font-extrabold leading-tight"
-              style={{ color: textColor, fontSize: block.level === 1 ? 32 : block.level === 2 ? 24 : 18 }}
+              style={{ color: textColor, ...headingType }}
               dangerouslySetInnerHTML={previewHtml(stripOuterP(block.text))}
             />
           )}
         </div>
       );
+    }
 
     case "paragraph":
       return (
@@ -276,13 +308,13 @@ export function CanvasBlockPreview({
               onChange={(html) => onUpdateBlock!((b) => ({ ...b, body: html }) as ParagraphBlock)}
               editable
               defaultTextType="p"
-              defaultFontSize={DEFAULT_FONT_SIZE_BY_TEXT_TYPE.p}
-              style={{ color: textColor, fontSize: 15, lineHeight: 1.65 }}
+              defaultFontSize={s.typeScale ? `${s.typeScale.body.size}px` : DEFAULT_FONT_SIZE_BY_TEXT_TYPE.p}
+              style={{ color: textColor, ...scaleStyle(s.typeScale, "body", { fontSize: 15, lineHeight: 1.65 }) }}
             />
           ) : (
             <div
               className="text-[15px] leading-relaxed"
-              style={{ color: textColor }}
+              style={{ color: textColor, ...scaleStyle(s.typeScale, "body", {}) }}
               dangerouslySetInnerHTML={previewHtml(block.body)}
             />
           )}
@@ -317,13 +349,17 @@ export function CanvasBlockPreview({
               onChange={(html) => onUpdateBlock!((b) => ({ ...b, heading: html }) as TextBlock)}
               editable
               defaultTextType="h2"
-              defaultFontSize="26px"
-              style={{ color: textColor, fontSize: 26, fontWeight: 800, lineHeight: 1.14, marginBottom: 12 }}
+              defaultFontSize={s.typeScale ? `${s.typeScale.h1.size}px` : "26px"}
+              style={{
+                color: textColor,
+                ...scaleStyle(s.typeScale, "h1", { fontSize: 26, fontWeight: 800, lineHeight: 1.14 }),
+                marginBottom: 12,
+              }}
             />
           ) : (
             <h2
               className="mb-3 text-[26px] font-extrabold leading-tight"
-              style={{ color: textColor }}
+              style={{ color: textColor, ...scaleStyle(s.typeScale, "h1", {}) }}
               dangerouslySetInnerHTML={previewHtml(stripOuterP(block.heading))}
             />
           )}
@@ -333,13 +369,13 @@ export function CanvasBlockPreview({
               onChange={(html) => onUpdateBlock!((b) => ({ ...b, body: html }) as TextBlock)}
               editable
               defaultTextType="p"
-              defaultFontSize="14px"
-              style={{ color: textColor, fontSize: 14, lineHeight: 1.65 }}
+              defaultFontSize={s.typeScale ? `${s.typeScale.body.size}px` : "14px"}
+              style={{ color: textColor, ...scaleStyle(s.typeScale, "body", { fontSize: 14, lineHeight: 1.65 }) }}
             />
           ) : (
             <div
               className="text-sm leading-relaxed"
-              style={{ color: textColor }}
+              style={{ color: textColor, ...scaleStyle(s.typeScale, "body", {}) }}
               dangerouslySetInnerHTML={previewHtml(block.body)}
             />
           )}
@@ -400,13 +436,17 @@ export function CanvasBlockPreview({
                   onChange={(html) => onUpdateBlock!((b) => ({ ...b, headline: html }) as ArticleCardBlock)}
                   editable
                   defaultTextType="h3"
-                  defaultFontSize="16px"
-                  style={{ color: textColor, fontSize: 16, fontWeight: 800, lineHeight: 1.25, marginBottom: 8 }}
+                  defaultFontSize={s.typeScale ? `${s.typeScale.h3.size}px` : "16px"}
+                  style={{
+                    color: textColor,
+                    ...scaleStyle(s.typeScale, "h3", { fontSize: 16, fontWeight: 800, lineHeight: 1.25 }),
+                    marginBottom: 8,
+                  }}
                 />
               ) : (
                 <h3
                   className="mb-2 text-base font-extrabold leading-tight"
-                  style={{ color: textColor }}
+                  style={{ color: textColor, ...scaleStyle(s.typeScale, "h3", {}) }}
                   dangerouslySetInnerHTML={previewHtml(stripOuterP(block.headline))}
                 />
               )}
@@ -416,13 +456,18 @@ export function CanvasBlockPreview({
                   onChange={(html) => onUpdateBlock!((b) => ({ ...b, body: html }) as ArticleCardBlock)}
                   editable
                   defaultTextType="p"
-                  defaultFontSize="13px"
-                  style={{ color: textColor, fontSize: 13, lineHeight: 1.6, opacity: 0.82, marginBottom: showCta ? 14 : 0 }}
+                  defaultFontSize={s.typeScale ? `${s.typeScale.small.size}px` : "13px"}
+                  style={{
+                    color: textColor,
+                    ...scaleStyle(s.typeScale, "small", { fontSize: 13, lineHeight: 1.6 }),
+                    opacity: 0.82,
+                    marginBottom: showCta ? 14 : 0,
+                  }}
                 />
               ) : (
                 <div
                   className={cn("text-[13px] leading-relaxed", showCta && "mb-3")}
-                  style={{ color: textColor, opacity: 0.82 }}
+                  style={{ color: textColor, opacity: 0.82, ...scaleStyle(s.typeScale, "small", {}) }}
                   dangerouslySetInnerHTML={previewHtml(block.body)}
                 />
               )}
@@ -482,12 +527,12 @@ export function CanvasBlockPreview({
                 ) : null}
                 <h3
                   className="mb-2 text-lg font-extrabold leading-tight"
-                  style={{ color: textColor }}
+                  style={{ color: textColor, ...scaleStyle(s.typeScale, "h3", {}) }}
                   dangerouslySetInnerHTML={previewHtml(stripOuterP(column.heading))}
                 />
                 <div
                   className={cn("text-sm leading-relaxed", column.showCta && "mb-3")}
-                  style={{ color: textColor, opacity: 0.82 }}
+                  style={{ color: textColor, opacity: 0.82, ...scaleStyle(s.typeScale, "small", {}) }}
                   dangerouslySetInnerHTML={previewHtml(column.body)}
                 />
                 {column.showCta ? (

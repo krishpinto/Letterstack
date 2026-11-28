@@ -37,6 +37,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   FORMATTING_FONT_SIZES,
+  FORMATTING_FONT_WEIGHTS,
   FORMATTING_TEXT_TYPES,
   getCurrentFontSize,
   getCurrentTextType,
@@ -286,6 +287,40 @@ export function FormattingToolbar({ editor }: { editor: Editor | null }) {
             {FORMATTING_FONT_SIZES.map((size) => (
               <SelectItem key={size} value={size}>
                 {size.replace("px", "")}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+
+      <Select
+        value={String(editor.getAttributes("textStyle").fontWeight ?? "default")}
+        onValueChange={(value) => {
+          editor
+            .chain()
+            .focus()
+            .setMark("textStyle", { fontWeight: value === "default" ? null : value })
+            .run();
+        }}
+      >
+        <SelectTrigger
+          size="sm"
+          className="h-7 w-[92px] text-xs"
+          title="Font weight"
+          onMouseDown={(event) => event.stopPropagation()}
+        >
+          <SelectValue>
+            {FORMATTING_FONT_WEIGHTS.find(
+              (w) => w.value === String(editor.getAttributes("textStyle").fontWeight),
+            )?.label ?? "Weight"}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent className="min-w-[120px]">
+          <SelectGroup>
+            <SelectItem value="default">Default</SelectItem>
+            {FORMATTING_FONT_WEIGHTS.map((weight) => (
+              <SelectItem key={weight.value} value={weight.value}>
+                <span style={{ fontWeight: Number(weight.value) }}>{weight.label}</span>
               </SelectItem>
             ))}
           </SelectGroup>

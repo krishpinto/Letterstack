@@ -24,6 +24,7 @@ import {
 import themePresets from "@/lib/email/theme-presets.json";
 import { FONT_FAMILIES } from "./editor-types";
 import { OptionToggle } from "./inspector-controls";
+import { TypeScaleFields } from "./type-scale-fields";
 
 type ThemePreset = {
   id: string;
@@ -192,6 +193,18 @@ export function StylesPanel({
                 onChange={(v) => set("textColor", v)}
               />
             </div>
+          </AccordionContent>
+        </AccordionItem>
+
+        <AccordionItem value="typography">
+          <AccordionTrigger className="px-4 py-3 text-sm font-medium hover:no-underline">
+            Type scale
+          </AccordionTrigger>
+          <AccordionContent className="h-auto px-4 pb-4">
+            <TypeScaleFields
+              value={s.typeScale}
+              onChange={(scale) => set("typeScale", scale)}
+            />
           </AccordionContent>
         </AccordionItem>
 

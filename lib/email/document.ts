@@ -1,4 +1,5 @@
 import type { SocialPlatform } from "./social";
+import type { HeadingLevel, TypeScale } from "./typography";
 
 export type EmailDocument = {
   id: string;
@@ -37,6 +38,11 @@ export type EmailDocumentSettings = {
   buttonPaddingY: number;
   buttonPaddingX: number;
   buttonFontSize: number;
+  /**
+   * Optional theme type scale. Without one the compiler uses the sizes it
+   * always has, so older documents compile unchanged.
+   */
+  typeScale?: TypeScale;
 };
 
 export type EmailBlock =
@@ -73,8 +79,13 @@ export type TextBlock = BaseBlock<"text"> & {
 
 export type HeadingBlock = BaseBlock<"heading"> & {
   text: string;
-  level: 1 | 2 | 3;
+  /** 0 is "Display", the largest role in the type scale. */
+  level: HeadingLevel;
   align: TextAlign;
+  /** px; overrides the type scale for this heading. */
+  fontSize?: number;
+  /** 100–900; overrides the type scale for this heading. */
+  fontWeight?: number;
 };
 
 export type ParagraphBlock = BaseBlock<"paragraph"> & {

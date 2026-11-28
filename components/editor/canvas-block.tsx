@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import type { ColumnsBlock, EmailBlock } from "@/lib/email/document";
 import { BLOCK_LABELS } from "./editor-types";
 import { BlockBubbleMenu } from "./block-bubble-menu";
-import { CanvasBlockPreview } from "./canvas-block-preview";
+import { CanvasBlockPreview, scaleStyle } from "./canvas-block-preview";
 import { RichTextEditor } from "./rich-text-editor";
 import { previewHtml } from "./preview-html";
 import {
@@ -246,19 +246,17 @@ function ColumnPresetCell({
           onChange={(heading) => updateColumn({ heading })}
           editable
           defaultTextType="h3"
-          defaultFontSize="18px"
+          defaultFontSize={s.typeScale ? `${s.typeScale.h3.size}px` : "18px"}
           style={{
             color: textColor,
-            fontSize: 18,
-            fontWeight: 800,
-            lineHeight: 1.25,
+            ...scaleStyle(s.typeScale, "h3", { fontSize: 18, fontWeight: 800, lineHeight: 1.25 }),
             marginBottom: 8,
           }}
         />
       ) : (
         <h3
           className="mb-2 text-lg font-extrabold leading-tight"
-          style={{ color: textColor }}
+          style={{ color: textColor, ...scaleStyle(s.typeScale, "h3", {}) }}
           dangerouslySetInnerHTML={previewHtml(stripOuterP(column.heading))}
         />
       )}
@@ -268,11 +266,10 @@ function ColumnPresetCell({
           onChange={(body) => updateColumn({ body })}
           editable
           defaultTextType="p"
-          defaultFontSize="14px"
+          defaultFontSize={s.typeScale ? `${s.typeScale.small.size}px` : "14px"}
           style={{
             color: textColor,
-            fontSize: 14,
-            lineHeight: 1.55,
+            ...scaleStyle(s.typeScale, "small", { fontSize: 14, lineHeight: 1.55 }),
             marginBottom: column.showCta ? 12 : 0,
             opacity: 0.82,
           }}
@@ -280,7 +277,7 @@ function ColumnPresetCell({
       ) : (
         <div
           className={cn("text-sm leading-relaxed", column.showCta && "mb-3")}
-          style={{ color: textColor, opacity: 0.82 }}
+          style={{ color: textColor, opacity: 0.82, ...scaleStyle(s.typeScale, "small", {}) }}
           dangerouslySetInnerHTML={previewHtml(column.body)}
         />
       )}

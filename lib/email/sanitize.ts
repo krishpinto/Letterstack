@@ -24,6 +24,7 @@ import {
   type EmailDocumentSettings,
   type SocialLink,
 } from "./document";
+import { sanitizeTypeScale } from "./typography";
 
 // ─── URLs ─────────────────────────────────────────────────────────────────────
 
@@ -169,6 +170,14 @@ function text(value: unknown): string {
 
 function optionalText(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
+}
+
+/** A number clamped to [min, max], or undefined when the field is absent or
+ *  not a number — absent fields are how older documents opt out. */
+function optionalNumber(value: unknown, min: number, max: number): number | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  const n = safeNumber(value, NaN, min, max);
+  return Number.isNaN(n) ? undefined : n;
 }
 
 // ─── HTML ─────────────────────────────────────────────────────────────────────
@@ -318,6 +327,9 @@ function sanitizeSettings(raw: unknown): EmailDocumentSettings {
   }
   settings.fontFamily = safeFontFamily(input.fontFamily) ?? DEFAULT_SETTINGS.fontFamily;
   settings.previewText = text(input.previewText);
+  // Set from the input only — never from the defaults, so a document without
+  // a scale keeps compiling with the classic sizes.
+  settings.typeScale = sanitizeTypeScale(input.typeScale);
   settings.shadowEnabled =
     typeof input.shadowEnabled === "boolean"
       ? input.shadowEnabled
@@ -401,8 +413,20 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
         ...base,
         type: "heading",
         text: sanitizeEmailHtml(block.text),
-        level: Number(block.level) === 1 ? 1 : Number(block.level) === 3 ? 3 : 2,
+        level:
+          block.level === 0 || block.level === "0"
+            ? 0
+            : Number(block.level) === 1
+              ? 1
+              : Number(block.level) === 3
+                ? 3
+                : 2,
         align,
+        fontSize: optionalNumber(block.fontSize, 8, 160),
+        fontWeight:
+          block.fontWeight === undefined
+            ? undefined
+            : Math.round(safeNumber(block.fontWeight, 400, 100, 900) / 100) * 100,
       };
     case "paragraph":
       return { ...block, ...base, type: "paragraph", body: sanitizeEmailHtml(block.body), align };

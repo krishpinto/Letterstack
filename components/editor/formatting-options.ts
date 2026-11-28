@@ -25,6 +25,23 @@ export const FORMATTING_FONT_SIZES = [
   "24px",
   "28px",
   "32px",
+  "36px",
+  "40px",
+  "48px",
+  "56px",
+  "64px",
+  "72px",
+];
+
+/** Weights the rich-text toolbar offers; "" clears back to the block's own. */
+export const FORMATTING_FONT_WEIGHTS = [
+  { value: "300", label: "Light" },
+  { value: "400", label: "Regular" },
+  { value: "500", label: "Medium" },
+  { value: "600", label: "Semibold" },
+  { value: "700", label: "Bold" },
+  { value: "800", label: "Extra bold" },
+  { value: "900", label: "Black" },
 ];
 
 export const DEFAULT_FONT_SIZE_BY_TEXT_TYPE = FORMATTING_TEXT_TYPES.reduce(

@@ -61,8 +61,10 @@ import {
   type TextBlock,
   type VideoBlock,
 } from "@/lib/email/document";
+import { headingTypeStyle, type HeadingLevel } from "@/lib/email/typography";
 import { BLOCK_LABELS } from "./editor-types";
 import { ImageUploadInput } from "./image-upload-input";
+import { TypeOverrideFields } from "./type-scale-fields";
 
 /**
  * Blocks whose text "Text color" actually recolours, in the canvas and in
@@ -162,7 +164,7 @@ export function BlockInspector({
             <AccordionContent className="h-auto px-4 pb-4">
               <FieldGroup>
                 {block.type === "text"        && <TextBlockFields        block={block} onChange={setBlock} />}
-                {block.type === "heading"     && <HeadingBlockFields     block={block} onChange={setBlock} />}
+                {block.type === "heading"     && <HeadingBlockFields     block={block} document={document} onChange={setBlock} />}
                 {block.type === "paragraph"   && <ParagraphBlockFields   block={block} onChange={setBlock} />}
                 {block.type === "image"       && <ImageBlockFields       block={block} onChange={setBlock} />}
                 {block.type === "button"      && <ButtonBlockFields      block={block} onChange={setBlock} />}
@@ -295,8 +297,12 @@ function TextBlockFields({
 }
 
 function HeadingBlockFields({
-  block, onChange,
-}: { block: HeadingBlock; onChange: (u: (b: EmailBlock) => EmailBlock) => void }) {
+  block, document, onChange,
+}: {
+  block: HeadingBlock;
+  document: EmailDocument;
+  onChange: (u: (b: EmailBlock) => EmailBlock) => void;
+}) {
   return (
     <>
       <Field>
@@ -308,14 +314,21 @@ function HeadingBlockFields({
         <OptionToggle
           ariaLabel="Heading level"
           value={String(block.level)}
-          onChange={(v) => onChange((b) => ({ ...b, level: Number(v) as 1 | 2 | 3 }) as HeadingBlock)}
+          onChange={(v) => onChange((b) => ({ ...b, level: Number(v) as HeadingLevel }) as HeadingBlock)}
           options={[
+            { value: "0", label: "Display" },
             { value: "1", label: "H1" },
             { value: "2", label: "H2" },
             { value: "3", label: "H3" },
           ]}
         />
       </Field>
+      <TypeOverrideFields
+        inherited={headingTypeStyle(document.settings.typeScale, block.level)}
+        fontSize={block.fontSize}
+        fontWeight={block.fontWeight}
+        onChange={(patch) => onChange((b) => ({ ...b, ...patch }) as HeadingBlock)}
+      />
       <AlignmentField value={block.align} onChange={(align) => onChange((b) => ({ ...b, align }) as HeadingBlock)} />
     </>
   );

@@ -12,6 +12,7 @@ import {
   type EmailBlock,
   type EmailDocument,
 } from "./document";
+import { EDITORIAL_TYPE_SCALE } from "./typography";
 
 export type TemplateCategory =
   | "newsletter"
@@ -1295,7 +1296,7 @@ export const PREBUILT_TEMPLATES: PrebuiltTemplate[] = [
  * empty-state placeholder, so a zero-block document renders as a blank canvas).
  */
 export function blankDocument(): EmailDocument {
-  return createDocument({
+  const doc = createDocument({
     name: "Untitled Campaign",
     blocks: [
       blk("heading", { text: "<p>Your heading</p>", level: 1, align: "left" }),
@@ -1305,6 +1306,10 @@ export function blankDocument(): EmailDocument {
       }),
     ],
   });
+  // A new document starts on the editorial type scale; the starter templates
+  // keep the classic sizes they were designed with.
+  doc.settings.typeScale = structuredClone(EDITORIAL_TYPE_SCALE);
+  return doc;
 }
 
 /** Wrap pasted/imported HTML in a single rawHtml block so it opens in the editor. */
