@@ -92,6 +92,10 @@ export async function fetchJson<T = Record<string, unknown>>(
     response = await fetch(input, requestInit);
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
+    // A caller's AbortSignal.timeout() fired: the server was reached but slow.
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new ApiError(errorMessageFrom(null, 408), 408);
+    }
     throw new ApiError(NETWORK_ERROR_MESSAGE, 0);
   }
 
