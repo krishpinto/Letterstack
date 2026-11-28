@@ -284,8 +284,9 @@ export function Pricing02() {
           <div className="md:col-span-4 md:col-start-9">
             <p className="max-w-md text-sm leading-6 text-slate-500 dark:text-zinc-400">
               Each plan sets how many contacts you can keep and how many
-              emails you can send a month. Change plan or cancel whenever you
-              like.
+              emails you can send a month. You pay once for a month or a year,
+              and nothing renews by itself. When the time runs out, your
+              workspace moves to Free and keeps its contacts.
             </p>
             <div
               className="t-tabs mt-5 border border-slate-200 text-xs shadow-sm dark:border-zinc-700 dark:shadow-none"
