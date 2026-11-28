@@ -19,6 +19,7 @@ import { compileEmailDocument } from "./compiler";
 import { initialEmailDocument, normalizeDocument } from "./document";
 import { PREBUILT_TEMPLATES, blankDocument } from "./templates";
 import { SAVED_DOCUMENT_FIXTURES } from "./__fixtures__/saved-documents";
+import { SECTIONED_DOCUMENT_FIXTURES } from "./__fixtures__/sectioned-documents";
 
 const DIR = "./__snapshots__/compiled";
 
@@ -30,6 +31,11 @@ const CASES = [
     id: `saved-${f.id}`,
     // Stored documents go through normalizeDocument() on their way to the
     // compiler everywhere the app loads them.
+    build: () => normalizeDocument(structuredClone(f.document)),
+  })),
+  // Documents that use sections: the section layout, not the classic frame.
+  ...SECTIONED_DOCUMENT_FIXTURES.map((f) => ({
+    id: `sectioned-${f.id}`,
     build: () => normalizeDocument(structuredClone(f.document)),
   })),
 ];
