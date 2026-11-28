@@ -4,7 +4,7 @@
 
 import { NextResponse } from "next/server";
 import { createMailboxInvite, listMailboxInvites } from "@/db/mailbox-invites";
-import { currentOrganizationId } from "@/lib/auth-helpers";
+import { currentOrganizationId, currentUserId } from "@/lib/auth-helpers";
 import { requireManager } from "@/lib/organizations/require-owner";
 import { inviteStatus, inviteUrl } from "@/lib/send/gmail-invite";
 import { appBaseUrl } from "@/lib/send/qstash";
@@ -14,6 +14,10 @@ export const runtime = "nodejs";
 const LABEL_MAX = 80;
 
 async function manager() {
+  // Signed out is 401, before anything about the workspace.
+  if (!(await currentUserId())) {
+    return { error: NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 }) };
+  }
   const organizationId = await currentOrganizationId();
   if (!organizationId) {
     return { error: NextResponse.json({ ok: false, error: "Organization required" }, { status: 428 }) };
