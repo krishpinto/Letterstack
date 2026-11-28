@@ -1,5 +1,6 @@
 import type {
   ArticleCardBlock,
+  AgendaBlock,
   BadgeBlock,
   BadgeSize,
   ButtonBlock,
@@ -13,6 +14,7 @@ import type {
   HeadingBlock,
   LogoBlock,
   ParagraphBlock,
+  ProgressBlock,
   RawHtmlBlock,
   SocialBlock,
   TextBlock,
@@ -27,6 +29,7 @@ import {
   resolveButtonDesign,
   type ButtonDesign,
 } from "./buttons";
+import { mix } from "./kit/palette";
 import { googleFontsHref } from "./fonts";
 import { htmlToText, linkText } from "./plain-text";
 import { normalizeImageUrl, normalizeLinkUrl, sanitizeEmailDocument } from "./sanitize";
@@ -665,6 +668,10 @@ const BLOCK_STYLE_FIELDS = [
   "cardBackground",
   "cardBorderColor",
   "linkColor",
+  "barColor",
+  "trackColor",
+  "labelColor",
+  "lineColor",
 ] as const;
 
 /**
@@ -791,7 +798,91 @@ function renderBlockInner(block: EmailBlock, document: RenderDoc): string {
       return renderFooterBlock(block, document);
     case "badge":
       return renderBadgeBlock(block, document);
+    case "progress":
+      return renderProgressBlock(block, document);
+    case "agenda":
+      return renderAgendaBlock(block, document);
   }
+}
+
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/** `color` washed towards `toward`, or `fallback` when either is not a plain hex. */
+function wash(color: string, toward: string, amount: number, fallback: string): string {
+  return HEX.test(color) && HEX.test(toward) ? mix(color, toward, amount) : fallback;
+}
+
+/**
+ * The amount raised, the goal, and a bar. The bar is a one-row table whose
+ * first cell is filled to the percentage, which every client draws (no
+ * background images, no divs with widths). Outlook draws the ends square.
+ */
+function renderProgressBlock(block: ProgressBlock, document: RenderDoc) {
+  const s = document.settings;
+  const p = s.padding;
+  const text = block.textColor ?? s.textColor;
+  const pct = Math.round(Math.max(0, Math.min(100, block.percent)));
+  const bar = block.barColor ?? s.buttonBackgroundColor;
+  const track = block.trackColor ?? wash(bar, "#ffffff", 0.8, "#e6e6e6");
+  const radius = block.rounded ? 999 : 0;
+  const amountType = textType(document, "h1", "font-size:32px;line-height:1.15;font-weight:800;");
+  const rest = pct < 100 ? `<td width="${100 - pct}%" style="width:${100 - pct}%;font-size:1px;line-height:1px;">&nbsp;</td>` : "";
+  const fill = pct > 0
+    ? `<td width="${pct}%" bgcolor="${bar}" style="width:${pct}%;height:14px;background:${bar};border-radius:${radius}px;font-size:1px;line-height:1px;">&nbsp;</td>`
+    : `<td height="14" style="height:14px;font-size:1px;line-height:1px;">&nbsp;</td>`;
+  const note = block.note.trim()
+    ? ` &middot; ${escapeHtml(block.note)}`
+    : "";
+  return `
+            <tr>
+              <td style="padding:8px ${p}px 20px ${p}px;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                  <tr>
+                    <td valign="bottom" style="color:${text};font-family:${headingFont(document)};${amountType}letter-spacing:0;">${escapeHtml(block.raised)}</td>
+                    <td valign="bottom" align="right" style="color:${text};font-family:${s.fontFamily};font-size:15px;line-height:1.4;">raised of <strong>${escapeHtml(block.goal)}</strong></td>
+                  </tr>
+                </table>
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${track}" style="width:100%;margin-top:12px;background:${track};border-radius:${radius}px;">
+                  <tr>${fill}${rest}</tr>
+                </table>
+                <p style="margin:10px 0 0 0;color:${text};font-family:${s.fontFamily};font-size:15px;line-height:1.5;"><strong>${pct}%</strong>${note}</p>
+              </td>
+            </tr>`;
+}
+
+/**
+ * Rows split by hairlines: a narrow label column (a time or a number) and
+ * the item with an optional detail line. The label column keeps its width
+ * on phones, so the list reads the same everywhere.
+ */
+function renderAgendaBlock(block: AgendaBlock, document: RenderDoc) {
+  const s = document.settings;
+  const p = s.padding;
+  const items = block.items.filter((item) => item.title.trim() || item.label.trim());
+  if (!items.length) return "";
+  const text = block.textColor ?? s.textColor;
+  const label = block.labelColor ?? s.accentColor;
+  const line = block.lineColor ?? wash(text, s.contentColor, 0.84, "#e5e5e5");
+  const ff = s.fontFamily;
+  const hasLabels = items.some((item) => item.label.trim());
+  const rows = items
+    .map((item, i) => {
+      const edge = `border-top:1px solid ${line};${i === items.length - 1 ? `border-bottom:1px solid ${line};` : ""}`;
+      const labelCell = hasLabels
+        ? `<td width="76" valign="top" style="width:76px;padding:14px 12px 14px 0;${edge}color:${label};font-family:${ff};font-size:15px;line-height:1.5;font-weight:700;">${escapeHtml(item.label)}</td>`
+        : "";
+      const detail = item.detail.trim()
+        ? `<br><span style="font-size:15px;opacity:0.8;">${escapeHtml(item.detail)}</span>`
+        : "";
+      return `<tr>${labelCell}<td valign="top" style="padding:14px 0;${edge}color:${text};font-family:${ff};font-size:16px;line-height:1.5;"><strong>${escapeHtml(item.title)}</strong>${detail}</td></tr>`;
+    })
+    .join("");
+  return `
+            <tr>
+              <td style="padding:4px ${p}px 24px ${p}px;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;">${rows}</table>
+              </td>
+            </tr>`;
 }
 
 const BADGE_SIZES: Record<BadgeSize, { font: number; py: number; px: number }> = {
@@ -1281,6 +1372,17 @@ function blockToText(block: EmailBlock): string[] {
       return [block.src && block.href ? linkText(block.alt, block.href) : ""];
     case "badge":
       return [block.text];
+    case "progress": {
+      const pct = Math.round(Math.max(0, Math.min(100, block.percent)));
+      return [[`${block.raised} raised of ${block.goal} (${pct}%)`, block.note].filter((l) => l.trim()).join("\n")];
+    }
+    case "agenda":
+      return [
+        block.items
+          .filter((item) => item.title.trim() || item.label.trim())
+          .map((item) => [item.label, item.title].filter((l) => l.trim()).join("  ") + (item.detail.trim() ? ` (${item.detail})` : ""))
+          .join("\n"),
+      ];
     case "footer":
       // The compiler already appends a guaranteed unsubscribe section to every
       // email, so the footer block carries only the identity lines.

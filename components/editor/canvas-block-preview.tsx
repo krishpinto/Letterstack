@@ -29,11 +29,15 @@ import {
 import { htmlToText } from "@/lib/email/plain-text";
 import { safeColor, safeFontFamily } from "@/lib/email/sanitize";
 import { socialIconSrc, socialLabel } from "@/lib/email/social";
+import { mix } from "@/lib/email/kit/palette";
 import {
   headingTypeStyle,
   type TypeRole,
   type TypeScale,
 } from "@/lib/email/typography";
+
+/** A plain #rrggbb colour, the only kind mix() can wash. */
+const HEX = /^#[0-9a-f]{6}$/i;
 
 /**
  * Canvas type for one role: the document's type scale when it has one,
@@ -841,6 +845,75 @@ export function CanvasBlockPreview({
         <div className="flex items-center gap-2 px-4 py-3 text-xs text-muted-foreground">
           <HugeiconsIcon icon={CodeIcon} strokeWidth={1.75} className="size-4" />
           {block.label || "Raw HTML block"}
+        </div>
+      );
+    }
+
+    // Progress and agenda are edited in the inspector; the canvas draws them
+    // the way the compiler does (renderProgressBlock / renderAgendaBlock).
+    case "progress": {
+      const pct = Math.round(Math.max(0, Math.min(100, block.percent)));
+      const bar = block.barColor ?? s.buttonBackgroundColor;
+      const track = block.trackColor ?? (HEX.test(bar) ? mix(bar, "#ffffff", 0.8) : "#e6e6e6");
+      const radius = block.rounded ? 999 : 0;
+      return (
+        <div style={{ padding: `8px ${s.padding}px 20px`, color: textColor, fontFamily: s.fontFamily }}>
+          <div className="flex items-end justify-between gap-3">
+            <span
+              style={{
+                fontFamily: s.headingFontFamily ?? s.fontFamily,
+                ...scaleStyle(s.typeScale, "h1", { fontSize: 32, lineHeight: 1.15, fontWeight: 800 }),
+                letterSpacing: 0,
+              }}
+            >
+              {block.raised}
+            </span>
+            <span className="text-[15px]">
+              raised of <strong>{block.goal}</strong>
+            </span>
+          </div>
+          <div className="mt-3 h-3.5 overflow-hidden" style={{ background: track, borderRadius: radius }}>
+            <div className="h-full" style={{ width: `${pct}%`, background: bar, borderRadius: radius }} />
+          </div>
+          <p className="mt-2.5 text-[15px] leading-normal">
+            <strong>{pct}%</strong>
+            {block.note.trim() ? ` · ${block.note}` : ""}
+          </p>
+        </div>
+      );
+    }
+
+    case "agenda": {
+      const items = block.items.filter((item) => item.title.trim() || item.label.trim());
+      const label = block.labelColor ?? s.accentColor;
+      const line = block.lineColor ?? (HEX.test(textColor) && HEX.test(s.contentColor) ? mix(textColor, s.contentColor, 0.84) : "#e5e5e5");
+      const hasLabels = items.some((item) => item.label.trim());
+      return (
+        <div style={{ padding: `4px ${s.padding}px 24px`, color: textColor, fontFamily: s.fontFamily }}>
+          {items.length === 0 ? (
+            <p className="py-3 text-xs text-muted-foreground">Add items in the panel on the right.</p>
+          ) : (
+            <div style={{ borderBottom: `1px solid ${line}` }}>
+              {items.map((item) => (
+                <div key={item.id} className="flex py-3.5" style={{ borderTop: `1px solid ${line}` }}>
+                  {hasLabels && (
+                    <span className="w-[76px] shrink-0 pr-3 text-[15px] font-bold leading-normal" style={{ color: label }}>
+                      {item.label}
+                    </span>
+                  )}
+                  <span className="text-base leading-normal">
+                    <strong>{item.title}</strong>
+                    {item.detail.trim() && (
+                      <>
+                        <br />
+                        <span className="text-[15px] opacity-80">{item.detail}</span>
+                      </>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       );
     }

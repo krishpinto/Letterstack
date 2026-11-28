@@ -42,6 +42,9 @@ import {
   columnRatioLabel,
   COLUMN_RATIOS,
   updateBlock,
+  createAgendaItem,
+  type AgendaBlock,
+  type AgendaItem,
   type ArticleCardBlock,
   type ArticleCtaStyle,
   type BadgeBlock,
@@ -59,6 +62,7 @@ import {
   type ImageBlock,
   type LogoBlock,
   type ParagraphBlock,
+  type ProgressBlock,
   type RawHtmlBlock,
   type SocialBlock,
   type SpacerBlock,
@@ -93,6 +97,8 @@ const TEXT_COLOR_BLOCKS: ReadonlySet<EmailBlock["type"]> = new Set([
   "columns",
   "divider",
   "rawHtml",
+  "progress",
+  "agenda",
 ]);
 
 export function BlockInspector({
@@ -189,6 +195,8 @@ export function BlockInspector({
                 {block.type === "logo"        && <LogoBlockFields        block={block} onChange={setBlock} />}
                 {block.type === "footer"      && <FooterBlockFields      block={block} document={document} onChange={setBlock} />}
                 {block.type === "badge"       && <BadgeBlockFields       block={block} document={document} onChange={setBlock} />}
+                {block.type === "progress"    && <ProgressBlockFields    block={block} document={document} onChange={setBlock} />}
+                {block.type === "agenda"      && <AgendaBlockFields      block={block} document={document} onChange={setBlock} />}
                 {block.type === "divider" && (
                   <Field>
                     <FieldDescription>Renders as a 1px horizontal rule.</FieldDescription>
@@ -1278,6 +1286,158 @@ function BadgeBlockFields({
         onChange={(pillTextColor) => set({ pillTextColor })}
       />
       <AlignmentField value={block.align} onChange={(align) => set({ align })} />
+    </>
+  );
+}
+
+function ProgressBlockFields({
+  block, document, onChange,
+}: {
+  block: ProgressBlock;
+  document: EmailDocument;
+  onChange: (u: (b: EmailBlock) => EmailBlock) => void;
+}) {
+  const set = (patch: Partial<ProgressBlock>) => onChange((b) => ({ ...b, ...patch }) as ProgressBlock);
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-2">
+        <Field>
+          <FieldLabel htmlFor="progress-raised">Raised</FieldLabel>
+          <Input id="progress-raised" value={block.raised} onChange={(e) => set({ raised: e.target.value })} />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="progress-goal">Goal</FieldLabel>
+          <Input id="progress-goal" value={block.goal} onChange={(e) => set({ goal: e.target.value })} />
+        </Field>
+      </div>
+      <SliderField
+        label="Bar filled" value={block.percent}
+        min={0} max={100} step={1} suffix="%"
+        onChange={(percent) => set({ percent })}
+      />
+      <Field>
+        <FieldLabel htmlFor="progress-note">Line under the bar</FieldLabel>
+        <Input id="progress-note" value={block.note} onChange={(e) => set({ note: e.target.value })} />
+        <FieldDescription>Who has given, or how long is left. Optional.</FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel>Ends</FieldLabel>
+        <OptionToggle
+          ariaLabel="Bar ends"
+          value={block.rounded ? "round" : "square"}
+          onChange={(v) => set({ rounded: v === "round" })}
+          options={[
+            { value: "round", label: "Round" },
+            { value: "square", label: "Square" },
+          ]}
+        />
+      </Field>
+      <ColorField
+        label="Bar colour"
+        value={block.barColor}
+        fallback={document.settings.buttonBackgroundColor}
+        placeholder="Theme button"
+        onChange={(barColor) => set({ barColor })}
+      />
+      <ColorField
+        label="Track colour"
+        value={block.trackColor}
+        fallback="#e6e6e6"
+        placeholder="Light bar colour"
+        onChange={(trackColor) => set({ trackColor })}
+      />
+    </>
+  );
+}
+
+function AgendaBlockFields({
+  block, document, onChange,
+}: {
+  block: AgendaBlock;
+  document: EmailDocument;
+  onChange: (u: (b: EmailBlock) => EmailBlock) => void;
+}) {
+  const setItems = (items: AgendaItem[]) => onChange((b) => ({ ...b, items }) as AgendaBlock);
+  const setItem = (id: string, patch: Partial<AgendaItem>) =>
+    setItems(block.items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  const move = (index: number, by: number) => {
+    const next = [...block.items];
+    const [item] = next.splice(index, 1);
+    next.splice(index + by, 0, item);
+    setItems(next);
+  };
+  return (
+    <>
+      <Field>
+        <FieldLabel>Items</FieldLabel>
+        <FieldDescription>A time or a number on the left, then the item. Leave the left column empty to hide it.</FieldDescription>
+      </Field>
+      {block.items.map((item, index) => (
+        <div key={item.id} className="flex flex-col gap-1.5 rounded-md border p-2">
+          <div className="grid grid-cols-[72px_1fr] gap-1.5">
+            <Input
+              aria-label={`Item ${index + 1} label`}
+              placeholder="7:00pm"
+              value={item.label}
+              onChange={(e) => setItem(item.id, { label: e.target.value })}
+              className="h-8 text-xs"
+            />
+            <Input
+              aria-label={`Item ${index + 1} title`}
+              placeholder="Item"
+              value={item.title}
+              onChange={(e) => setItem(item.id, { title: e.target.value })}
+              className="h-8 text-xs"
+            />
+          </div>
+          <Input
+            aria-label={`Item ${index + 1} detail`}
+            placeholder="Detail (optional)"
+            value={item.detail}
+            onChange={(e) => setItem(item.id, { detail: e.target.value })}
+            className="h-8 text-xs"
+          />
+          <div className="flex justify-end gap-0.5">
+            <Button variant="ghost" size="icon-sm" aria-label="Move item up" disabled={index === 0} onClick={() => move(index, -1)}>
+              <HugeiconsIcon icon={ArrowUp01Icon} strokeWidth={2} data-icon="icon" />
+            </Button>
+            <Button
+              variant="ghost" size="icon-sm" aria-label="Move item down"
+              disabled={index === block.items.length - 1}
+              onClick={() => move(index, 1)}
+            >
+              <HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} data-icon="icon" />
+            </Button>
+            <Button
+              variant="ghost" size="sm" className="h-7 px-2 text-xs"
+              onClick={() => setItems(block.items.filter((i) => i.id !== item.id))}
+            >
+              Remove
+            </Button>
+          </div>
+        </div>
+      ))}
+      <Button
+        variant="outline" size="sm"
+        disabled={block.items.length >= 40}
+        onClick={() => setItems([...block.items, createAgendaItem()])}
+      >
+        Add item
+      </Button>
+      <ColorField
+        label="Left column colour"
+        value={block.labelColor}
+        fallback={document.settings.accentColor}
+        placeholder="Theme accent"
+        onChange={(labelColor) => onChange((b) => ({ ...b, labelColor }) as AgendaBlock)}
+      />
+      <ColorField
+        label="Line colour"
+        value={block.lineColor}
+        fallback="#e5e5e5"
+        placeholder="Light text colour"
+        onChange={(lineColor) => onChange((b) => ({ ...b, lineColor }) as AgendaBlock)}
+      />
     </>
   );
 }
