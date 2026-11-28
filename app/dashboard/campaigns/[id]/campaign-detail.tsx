@@ -167,11 +167,11 @@ export function CampaignDetail({
   const router = useRouter();
   const isDraft = initial.status === "draft";
   const isScheduled = initial.status === "scheduled";
-  // Scheduled campaigns stay editable — the snapshot is read at fire time.
+  // Scheduled campaigns stay editable: the snapshot is read at fire time.
   const isEditable = isDraft || isScheduled;
   const initialRef = useRef(initial);
 
-  // The audience can only change while the campaign is a draft — the
+  // The audience can only change while the campaign is a draft; the
   // recipients routes refuse edits once it is scheduled.
   const canEditAudience = isDraft;
 
@@ -317,7 +317,7 @@ export function CampaignDetail({
     );
   }, [initial]);
 
-  // Load recipients. A failed load is an error with a retry — never an
+  // Load recipients. A failed load is an error with a retry, never an
   // empty list, which would read as "this campaign has no audience".
   const audience = useAsyncData(
     () =>
@@ -410,7 +410,7 @@ export function CampaignDetail({
   }, []);
 
   // Poll send progress once the campaign is actually sending. Also tracks how
-  // long sent+failed has gone unchanged — a batch whose QStash retries all
+  // long sent+failed has gone unchanged: a batch whose QStash retries all
   // failed leaves its recipients "pending" forever with no further updates,
   // and that staleness is the only client-side signal that a send has
   // actually stalled rather than just being slow. See ./stall.ts for why the
@@ -455,7 +455,7 @@ export function CampaignDetail({
         }
       } catch (err) {
         if (!alive) return;
-        // Keep trying with backoff — a dropped request must not freeze the
+        // Keep trying with backoff. A dropped request must not freeze the
         // progress bar at whatever it last showed.
         failures += 1;
         setPollError(errorMessage(err));
@@ -555,7 +555,7 @@ export function CampaignDetail({
       : senderSource !== "shared"
         ? `${customLocal.trim() || "hello"}@${senderSource}`
         : sharedFromEmail;
-    // senderType/mailboxId aren't sent — the PATCH route derives them itself
+    // senderType/mailboxId aren't sent: the PATCH route derives them itself
     // from fromEmail (matching it against verified domains and this user's
     // mailboxes), same as it always has for shared vs. domain. Keeps the
     // server, not the client, as the source of truth for what a From

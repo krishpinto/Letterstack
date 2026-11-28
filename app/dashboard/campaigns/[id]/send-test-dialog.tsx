@@ -147,8 +147,8 @@ export function SendTestDialog({
               <Alert>
                 <CircleCheckIcon className="text-emerald-600 dark:text-emerald-400" />
                 <AlertDescription>
-                  Sent to {sentTo.join(", ")}. It can take a minute to arrive
-                  — check spam if it doesn&apos;t.
+                  Sent to {sentTo.join(", ")}. It can take a minute to arrive.
+                  Check spam if it doesn&apos;t.
                 </AlertDescription>
               </Alert>
             )}
