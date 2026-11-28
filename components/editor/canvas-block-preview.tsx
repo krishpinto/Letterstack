@@ -36,6 +36,34 @@ import {
   type TypeScale,
 } from "@/lib/email/typography";
 
+/**
+ * H2 and H3 inside a rich-text field, sized as the compiler sizes them
+ * (styleBodyHtml): the theme scale's H2 and H3 in the heading font, or the
+ * classic 20px and 16px. Set as variables so one class list serves every
+ * theme.
+ */
+const RICH_HEADINGS = cn(
+  "[&_h2]:[font-size:var(--ls-rt-h2-size)]! [&_h2]:[font-weight:var(--ls-rt-h2-weight)]! [&_h2]:[line-height:var(--ls-rt-h2-lh)]! [&_h2]:[letter-spacing:var(--ls-rt-h2-ls)]! [&_h2]:[font-family:var(--ls-rt-hf)]! [&_h2]:mb-2.5!",
+  "[&_h3]:[font-size:var(--ls-rt-h3-size)]! [&_h3]:[font-weight:var(--ls-rt-h3-weight)]! [&_h3]:[line-height:var(--ls-rt-h3-lh)]! [&_h3]:[letter-spacing:var(--ls-rt-h3-ls)]! [&_h3]:[font-family:var(--ls-rt-hf)]! [&_h3]:mb-2!",
+  "[&_p]:mb-2 [&_p:last-child]:mb-0",
+);
+
+function richHeadingVars(s: EmailDocument["settings"]): React.CSSProperties {
+  const h2 = s.typeScale?.h2 ?? { size: 20, weight: 800, lineHeight: 1.2, letterSpacing: 0 };
+  const h3 = s.typeScale?.h3 ?? { size: 16, weight: 700, lineHeight: 1.3, letterSpacing: 0 };
+  return {
+    "--ls-rt-h2-size": `${h2.size}px`,
+    "--ls-rt-h2-weight": h2.weight,
+    "--ls-rt-h2-lh": h2.lineHeight,
+    "--ls-rt-h2-ls": `${h2.letterSpacing}px`,
+    "--ls-rt-h3-size": `${h3.size}px`,
+    "--ls-rt-h3-weight": h3.weight,
+    "--ls-rt-h3-lh": h3.lineHeight,
+    "--ls-rt-h3-ls": `${h3.letterSpacing}px`,
+    "--ls-rt-hf": s.headingFontFamily ?? s.fontFamily,
+  } as React.CSSProperties;
+}
+
 /** A plain #rrggbb colour, the only kind mix() can wash. */
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -368,12 +396,13 @@ export function CanvasBlockPreview({
               editable
               defaultTextType="p"
               defaultFontSize={s.typeScale ? `${s.typeScale.body.size}px` : DEFAULT_FONT_SIZE_BY_TEXT_TYPE.p}
-              style={{ color: textColor, ...scaleStyle(s.typeScale, "body", { fontSize: 15, lineHeight: 1.65 }) }}
+              className={RICH_HEADINGS}
+              style={{ color: textColor, ...scaleStyle(s.typeScale, "body", { fontSize: 15, lineHeight: 1.65 }), ...richHeadingVars(s) }}
             />
           ) : (
             <div
-              className="text-[15px] leading-relaxed"
-              style={{ color: textColor, ...scaleStyle(s.typeScale, "body", {}) }}
+              className={cn("text-[15px] leading-relaxed", RICH_HEADINGS)}
+              style={{ color: textColor, ...scaleStyle(s.typeScale, "body", {}), ...richHeadingVars(s) }}
               dangerouslySetInnerHTML={previewHtml(block.body)}
             />
           )}
