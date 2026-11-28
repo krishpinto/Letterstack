@@ -272,6 +272,10 @@ export function StylesPanel({
               <StyleSliderRow label="Max width"    value={s.maxWidth} min={480} max={760} suffix="px" onChange={(v) => set("maxWidth", v)} />
               <StyleSliderRow label="Side padding" value={s.padding}  min={0}   max={48}  suffix="px" onChange={(v) => set("padding",  v)} />
               <StyleSliderRow label="Radius"       value={s.radius}   min={0}   max={24}  suffix="px" onChange={(v) => set("radius",   v)} />
+              {/* Only meaningful once there is more than one section. */}
+              {document.sections.length > 1 && (
+                <StyleSliderRow label="Section gap" value={s.sectionGap ?? 0} min={0} max={48} suffix="px" onChange={(v) => set("sectionGap", v || undefined)} />
+              )}
             </div>
           </AccordionContent>
         </AccordionItem>

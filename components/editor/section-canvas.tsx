@@ -212,6 +212,7 @@ function SectionFrame({
             index={index}
             count={count}
             actions={actions}
+            inside={full}
           />
         )}
       </div>
@@ -225,15 +226,21 @@ function SectionToolbar({
   index,
   count,
   actions,
+  inside,
 }: {
   section: EmailSection;
   index: number;
   count: number;
   actions: SectionActions;
+  /** Inside the left edge: a full-width band has no room beside it. */
+  inside: boolean;
 }) {
   return (
     <div
-      className="absolute left-0 top-1 z-30 flex -translate-x-[calc(100%+10px)] flex-col items-center gap-0.5 rounded-lg border bg-card p-1 shadow-lg"
+      className={cn(
+        "absolute z-30 flex flex-col items-center gap-0.5 rounded-lg border bg-card p-1 shadow-lg",
+        inside ? "left-2 top-5" : "left-0 top-1 -translate-x-[calc(100%+10px)]",
+      )}
       onClick={(event) => event.stopPropagation()}
       role="toolbar"
       aria-label="Section actions"
