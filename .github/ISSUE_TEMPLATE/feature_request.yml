@@ -1,0 +1,40 @@
+name: Feature request
+description: Suggest a new feature or a change to an existing one.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search the [existing issues](https://github.com/krishpinto/Letterstack/issues) first: someone may have asked already.
+
+        If you want to build it yourself, say so below. For larger features, agree on the approach here before you open a pull request.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way today?
+      placeholder: When I send to two folders, I can't see which one a subscriber came from...
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What you would like
+      description: How should it work? Describe what you would see and do.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Other ways to solve it, or how you work around it now.
+  - type: dropdown
+    id: contribute
+    attributes:
+      label: Do you want to build it?
+      options:
+        - "No"
+        - Yes, with some guidance
+        - Yes, I have a plan
+    validations:
+      required: true

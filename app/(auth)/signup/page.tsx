@@ -183,7 +183,7 @@ function SignupForm() {
                         type="text"
                         value={name}
                         onChange={(event) => setName(event.target.value)}
-                        placeholder="Ethan Rodrigues"
+                        placeholder="Ada Lovelace"
                         className="pl-8"
                       />
                     </div>

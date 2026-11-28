@@ -1,0 +1,87 @@
+name: Bug report
+description: Something does not work the way it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Search the [existing issues](https://github.com/krishpinto/Letterstack/issues) first.
+
+        **Security problems do not go here.** Report them privately: see [SECURITY.md](https://github.com/krishpinto/Letterstack/blob/main/SECURITY.md).
+
+        Do not paste real subscriber addresses, API keys or `.env` values.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you see? Include the exact error message if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - The hosted app (letterstack.site)
+        - A local or self-hosted copy
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Editor
+        - Sending or delivery
+        - Analytics
+        - Contacts and import
+        - Signup forms
+        - Automations
+        - Sign-in and accounts
+        - Workspaces, members and billing
+        - Landing page
+        - Setup or development
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: sender
+    attributes:
+      label: Sender type (sending bugs only)
+      options:
+        - Not a sending bug
+        - Shared LetterStack domain
+        - Own verified domain (SES)
+        - Connected Gmail account
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: Chrome 131 on macOS 15
+  - type: input
+    id: commit
+    attributes:
+      label: Commit (local or self-hosted only)
+      description: Output of `git rev-parse --short HEAD`.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Server logs, browser console output or screenshots. Remove any secrets and personal data first.
+      render: text
