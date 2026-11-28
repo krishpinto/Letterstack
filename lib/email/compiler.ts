@@ -244,6 +244,12 @@ function rowWidthClass(percent: number): string {
  */
 function mobileRules(document: EmailDocument): string {
   const rules = new Set<string>();
+  if (document.blocks.some((block) => block.type === "articleCard")) {
+    // Stacked article card: image above text, a gap between, and no side
+    // padding left over from the desktop gutter.
+    rules.add(".ls-col.ls-card-img { padding:0 0 16px 0 !important; }");
+    rules.add(".ls-col.ls-card-text { padding:0 !important; }");
+  }
   for (const block of document.blocks) {
     if (block.type === "columns" && block.mobile === "row" && hasUnequalWidths(block)) {
       for (const column of block.columns) {
@@ -277,6 +283,8 @@ const BLOCK_STYLE_FIELDS = [
   "buttonTextColor",
   "secondaryButtonColor",
   "secondaryButtonTextColor",
+  "cardBackground",
+  "cardBorderColor",
 ] as const;
 
 /**
@@ -711,11 +719,23 @@ function renderArticleCardBlock(
   block: ArticleCardBlock,
   document: EmailDocument
 ) {
+  // Card styling (all optional): a framed table around the row.
+  const card = hasCardStyle(block);
+  const cardPadding = card ? (block.cardPadding ?? 0) : 0;
+  const cardBorder = card && block.cardBorderColor ? 1 : 0;
   // 40% of the row beside a 16px gutter; numeric for Outlook (see columns).
-  const imageWidth = Math.floor((contentWidth(document) - 16) * 0.4);
+  const imageWidth = Math.floor(
+    (contentWidth(document) - cardPadding * 2 - cardBorder * 2 - 16) * 0.4,
+  );
+  // Image on the right: the cells are written image first inside a dir="rtl"
+  // row, so desktop clients still show the image on the right, and when the
+  // phone media query turns the cells into blocks the image stacks first.
+  // Each cell sets dir="ltr" back for its own content.
+  const right = block.imagePosition === "right";
+  const ltr = right ? ' dir="ltr"' : "";
   const imageCell = `
-                    <td width="40%" valign="top" style="padding:0;">
-                      <img src="${escapeAttribute(block.imageSrc)}" alt="${escapeAttribute(block.imageAlt)}" width="${imageWidth}" style="display:block;width:100%;height:auto;border:0;border-radius:4px;">
+                    <td class="ls-col ls-card-img"${ltr} width="40%" valign="top" style="padding:0;">
+                      <img src="${escapeAttribute(block.imageSrc)}" alt="${escapeAttribute(block.imageAlt)}" width="${imageWidth}" style="display:block;width:100%;height:auto;border:0;border-radius:${block.imageRadius ?? 4}px;">
                     </td>`;
 
   const textColor = block.textColor ?? document.settings.textColor;
@@ -733,27 +753,45 @@ function renderArticleCardBlock(
       : "";
 
   const textCell = `
-                    <td width="60%" valign="top" style="padding:0 0 0 ${block.imagePosition === "left" ? "16" : "0"}px;">
+                    <td class="ls-col ls-card-text"${ltr} width="60%" valign="top" style="padding:0 0 0 ${block.imagePosition === "left" ? "16" : "0"}px;">
                       <h2 style="margin:0 0 10px 0;color:${textColor};font-family:${headingFont(document)};${headlineType}">${stripOuterP(block.headline)}</h2>
                       <div style="margin:0 0 14px 0;color:${textColor};font-family:${ff};${bodyType}">${bodyHtml}</div>
                       ${cta}
                     </td>`;
 
-  const leftCell =
-    block.imagePosition === "left"
-      ? `${imageCell}<td width="16" style="font-size:1px;line-height:1px;">&nbsp;</td>${textCell}`
-      : `${textCell}<td width="16" style="font-size:1px;line-height:1px;">&nbsp;</td>${imageCell}`;
+  const cells = `${imageCell}<td class="ls-gap" width="16" style="font-size:1px;line-height:1px;">&nbsp;</td>${textCell}`;
+
+  const row = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"${right ? ' dir="rtl"' : ""}>
+                  <tr>
+                    ${cells}
+                  </tr>
+                </table>`;
+
+  const framed = card
+    ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"${block.cardBackground ? ` bgcolor="${block.cardBackground}"` : ""} style="border-collapse:separate;${block.cardBackground ? `background:${block.cardBackground};` : ""}${block.cardBorderColor ? `border:1px solid ${block.cardBorderColor};` : ""}${block.cardRadius ? `border-radius:${block.cardRadius}px;` : ""}">
+                  <tr>
+                    <td style="padding:${cardPadding}px;">
+                ${row}
+                    </td>
+                  </tr>
+                </table>`
+    : row;
 
   return `
             <tr>
               <td style="padding:16px ${document.settings.padding}px;">
-                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                  <tr>
-                    ${leftCell}
-                  </tr>
-                </table>
+                ${framed}
               </td>
             </tr>`;
+}
+
+function hasCardStyle(block: ArticleCardBlock): boolean {
+  return (
+    block.cardBackground !== undefined ||
+    block.cardBorderColor !== undefined ||
+    block.cardRadius !== undefined ||
+    block.cardPadding !== undefined
+  );
 }
 
 function renderRawHtmlBlock(block: RawHtmlBlock, document: EmailDocument) {

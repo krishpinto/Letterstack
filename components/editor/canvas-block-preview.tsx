@@ -473,8 +473,14 @@ export function CanvasBlockPreview({
           src={block.imageSrc || "https://placehold.co/280x180/e8e8e8/888888?text=Image"}
           alt={block.imageAlt}
           className="aspect-[4/3] w-full rounded-md object-cover"
+          style={block.imageRadius !== undefined ? { borderRadius: block.imageRadius } : undefined}
         />
       );
+      const framed =
+        block.cardBackground !== undefined ||
+        block.cardBorderColor !== undefined ||
+        block.cardRadius !== undefined ||
+        block.cardPadding !== undefined;
       const articleCta =
         showCta && (block.linkLabel || block.linkUrl) ? (
           ctaStyle === "button" ? (
@@ -509,6 +515,16 @@ export function CanvasBlockPreview({
                 ? "grid-cols-[40%_minmax(0,1fr)]"
                 : "grid-cols-[minmax(0,1fr)_40%]",
             )}
+            style={
+              framed
+                ? {
+                    background: block.cardBackground,
+                    border: block.cardBorderColor ? `1px solid ${block.cardBorderColor}` : undefined,
+                    borderRadius: block.cardRadius,
+                    padding: block.cardPadding,
+                  }
+                : undefined
+            }
           >
             {block.imagePosition === "left" && articleImage}
             <div className="flex min-w-0 flex-col justify-start">

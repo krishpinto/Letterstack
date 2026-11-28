@@ -659,7 +659,65 @@ function ArticleCardBlockFields({
             { value: "right", label: "Right" },
           ]}
         />
+        <FieldDescription>On phones the image stacks above the text.</FieldDescription>
       </Field>
+
+      <Separator />
+
+      <Field>
+        <div className="flex items-center justify-between gap-2">
+          <FieldTitle>Card style</FieldTitle>
+          {(block.cardBackground !== undefined ||
+            block.cardBorderColor !== undefined ||
+            block.cardRadius !== undefined ||
+            block.cardPadding !== undefined ||
+            block.imageRadius !== undefined) && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              onClick={() =>
+                setArticle({
+                  cardBackground: undefined,
+                  cardBorderColor: undefined,
+                  cardRadius: undefined,
+                  cardPadding: undefined,
+                  imageRadius: undefined,
+                })
+              }
+            >
+              Reset
+            </Button>
+          )}
+        </div>
+      </Field>
+      <ColorField
+        label="Background"
+        value={block.cardBackground}
+        fallback="#ffffff"
+        placeholder="None"
+        onChange={(cardBackground) => setArticle({ cardBackground })}
+      />
+      <ColorField
+        label="Border"
+        value={block.cardBorderColor}
+        fallback="#e5e5e5"
+        placeholder="None"
+        onChange={(cardBorderColor) => setArticle({ cardBorderColor })}
+      />
+      <SliderField
+        label="Corner radius" value={block.cardRadius ?? 0} min={0} max={32} step={1} suffix="px"
+        onChange={(cardRadius) => setArticle({ cardRadius })}
+      />
+      <SliderField
+        label="Inner padding" value={block.cardPadding ?? 0} min={0} max={40} step={2} suffix="px"
+        onChange={(cardPadding) => setArticle({ cardPadding })}
+      />
+      <SliderField
+        label="Image corners" value={block.imageRadius ?? 4} min={0} max={32} step={1} suffix="px"
+        onChange={(imageRadius) => setArticle({ imageRadius })}
+      />
 
       <Separator />
 

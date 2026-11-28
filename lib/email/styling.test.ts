@@ -342,3 +342,49 @@ describe("unequal columns", () => {
     expect(html).not.toContain("ls-w50");
   });
 });
+
+describe("article cards", () => {
+  it("stacks on phones with the image first, whichever side it is on", () => {
+    for (const imagePosition of ["left", "right"] as const) {
+      const { html } = compileEmailDocument(doc([block("articleCard", { imagePosition })]));
+      const row = parse(html).querySelector("td.ls-card-img")!.parentElement!;
+      const cells = [...row.children].map((td) => td.className);
+      // Source order is what a phone stacks: image, gutter, text.
+      expect(cells).toEqual(["ls-col ls-card-img", "ls-gap", "ls-col ls-card-text"]);
+      // Image on the right: an rtl row keeps it on the right on desktop.
+      expect(row.closest("table")!.getAttribute("dir")).toBe(imagePosition === "right" ? "rtl" : null);
+    }
+    const { html } = compileEmailDocument(doc([block("articleCard")]));
+    expect(html).toContain(".ls-col.ls-card-img { padding:0 0 16px 0 !important; }");
+  });
+
+  it("adds no card rules to an email without cards", () => {
+    const { html } = compileEmailDocument(doc([block("paragraph")]));
+    expect(html).not.toContain("ls-card");
+  });
+
+  it("frames the card when it is styled", () => {
+    const { html } = compileEmailDocument(
+      doc(
+        [
+          block("articleCard", {
+            cardBackground: "#FFF8EE",
+            cardBorderColor: "#E8DCC8",
+            cardRadius: 16,
+            cardPadding: 20,
+            imageRadius: 12,
+          }),
+        ],
+        { maxWidth: 600, padding: 24 },
+      ),
+    );
+    const frame = parse(html).querySelector<HTMLTableElement>('table[bgcolor="#FFF8EE"]')!;
+    expect(frame.style.borderRadius).toBe("16px");
+    expect(frame.style.border).toBe("1px solid rgb(232, 220, 200)");
+    expect((frame.querySelector("td") as HTMLElement).style.padding).toBe("20px");
+    const img = frame.querySelector("img")!;
+    expect(img.style.borderRadius).toBe("12px");
+    // Outlook width: (552 content - 40 padding - 2 border - 16 gutter) * 40%.
+    expect(img.getAttribute("width")).toBe("197");
+  });
+});

@@ -184,6 +184,17 @@ export type ArticleCardBlock = BaseBlock<"articleCard"> & {
   ctaStyle: ArticleCtaStyle;
   linkUrl: string;
   linkLabel: string;
+  // Card styling, all optional: without any of them the card is the plain
+  // row it always was.
+  cardBackground?: string;
+  /** A 1px border in this colour. */
+  cardBorderColor?: string;
+  /** px */
+  cardRadius?: number;
+  /** px, inside the card on every side. */
+  cardPadding?: number;
+  /** px; 4 when unset. */
+  imageRadius?: number;
 };
 
 export type ArticleCtaStyle = "link" | "button";
