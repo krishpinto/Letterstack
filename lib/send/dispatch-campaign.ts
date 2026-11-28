@@ -148,6 +148,13 @@ async function sesChannel(campaign: Campaign): Promise<Channel> {
   };
 }
 
+/** "29 Nov, 18:30 UTC": the server has no idea of the reader's time zone. */
+function formatUtc(date: Date) {
+  const day = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  const time = date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+  return `${day}, ${time} UTC`;
+}
+
 /** Why a Gmail send was refused for its daily cap, and what would help. */
 export function mailboxOverCapMessage(
   count: number,
@@ -181,6 +188,16 @@ async function gmailChannel(campaign: Campaign, actingUserId?: string): Promise<
       mailbox.status === "revoked"
         ? "This Gmail account is no longer connected. Reconnect it or choose a different sender."
         : "This Gmail account needs to be reconnected before it can send.",
+    );
+  }
+  // Gmail refused a send for its sending limit and set a time to try again.
+  // Starting or resuming now would only hit the same wall; a held campaign
+  // already has its chunk queued for that time.
+  if (mailbox.pausedUntil && mailbox.pausedUntil.getTime() > Date.now()) {
+    throw new SendRefusedError(
+      `Gmail paused sending from ${mailbox.email} until ${formatUtc(mailbox.pausedUntil)}, ` +
+        `after it reached Gmail's own sending limit. A paused campaign carries on by itself then; ` +
+        `anything new can be sent after that time.`,
     );
   }
   // A connected mailbox belongs to the member who connected it (the
