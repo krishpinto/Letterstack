@@ -251,6 +251,9 @@ export const connectedMailboxes = pgTable(
     // Gmail refused a send for its own sending limit: nothing sends through
     // this account before this time. See lib/send/gmail-errors.ts.
     pausedUntil: timestamp("paused_until", { withTimezone: true }),
+    // 'member': connected by a signed-in member. 'invite': by a client who
+    // opened a mailbox_invites link. Either way userId is who may send.
+    connectedVia: text("connected_via").notNull().default("member"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -265,6 +268,47 @@ export const connectedMailboxes = pgTable(
       columns: [t.userId],
       foreignColumns: [users.id],
     }).onDelete("cascade"),
+  ],
+);
+
+// A "Connect your Gmail" link for a client. Only the mailbox's owner can
+// approve Google's consent screen, so a workspace member sends them this.
+// Works once, until expiresAt, unless revoked. Only a hash of the token is
+// kept. See lib/send/gmail-invite.ts and migration gmail-2.
+export const mailboxInvites = pgTable(
+  "mailbox_invites",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    // The member who made the link. The mailbox it connects is theirs to
+    // send through, the same rule as a mailbox they connected themselves.
+    createdBy: uuid("created_by").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    label: text("label"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    mailboxId: uuid("mailbox_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    unique("mailbox_invites_token_hash_unq").on(t.tokenHash),
+    index("mailbox_invites_organization_id_idx").on(t.organizationId),
+    foreignKey({
+      name: "mailbox_invites_organization_id_fkey",
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "mailbox_invites_created_by_fkey",
+      columns: [t.createdBy],
+      foreignColumns: [users.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "mailbox_invites_mailbox_id_fkey",
+      columns: [t.mailboxId],
+      foreignColumns: [connectedMailboxes.id],
+    }).onDelete("set null"),
   ],
 );
 

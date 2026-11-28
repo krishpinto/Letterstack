@@ -23,6 +23,11 @@ import {
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { confirmDialog } from "@/components/app-dialogs";
+import {
+  CreatedInviteLink,
+  createGmailInvite,
+  GmailInvitesSection,
+} from "@/components/dashboard/gmail-invites-section";
 import { errorMessage, fetchJson } from "@/lib/fetch-json";
 
 type Mailbox = {
@@ -37,6 +42,8 @@ type Mailbox = {
   sentToday: number;
   /** When the 24-hour window ends. Null when nothing was sent in it. */
   resetsAt?: string | null;
+  /** "invite": a client connected it through a link you made. */
+  connectedVia?: "member" | "invite";
 };
 
 function formatResetTime(iso: string) {
@@ -58,6 +65,12 @@ export function GmailMailboxCard() {
   const searchParams = useSearchParams();
   const [mailboxes, setMailboxes] = useState<Mailbox[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // A reconnect link just made for a client's mailbox, shown under it once.
+  const [reconnectLink, setReconnectLink] = useState<{
+    mailboxId: string;
+    link: Awaited<ReturnType<typeof createGmailInvite>>;
+  } | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
   // Set when the list couldn't be read; replaces the spinner with a retry.
   const [loadError, setLoadError] = useState<string | null>(null);
   const [callbackNotice, setCallbackNotice] = useState<
@@ -98,6 +111,20 @@ export function GmailMailboxCard() {
 
   function connect() {
     window.location.href = "/api/senders/gmail/connect";
+  }
+
+  // A client's mailbox can only be reconnected by the client: make them a
+  // new link rather than starting Google's flow as yourself.
+  async function newClientLink(mailbox: Mailbox) {
+    setBusy(mailbox.id);
+    setLinkError(null);
+    try {
+      setReconnectLink({ mailboxId: mailbox.id, link: await createGmailInvite(mailbox.email) });
+    } catch (err) {
+      setLinkError(err instanceof Error ? err.message : "Could not make a link.");
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function disconnect(mailbox: Mailbox) {
@@ -198,13 +225,18 @@ export function GmailMailboxCard() {
                   <span className="min-w-0 truncate text-sm font-medium">
                     {mailbox.email}
                   </span>
-                  {mailbox.status === "active" && <Badge>Connected</Badge>}
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {mailbox.connectedVia === "invite" && (
+                      <Badge variant="outline">Client</Badge>
+                    )}
+                    {mailbox.status === "active" && <Badge>Connected</Badge>}
                   {mailbox.status === "error" && (
                     <Badge variant="destructive">Needs reconnect</Badge>
                   )}
                   {mailbox.status === "revoked" && (
                     <Badge variant="outline">Disconnected</Badge>
                   )}
+                  </span>
                 </div>
 
                 {mailbox.status === "active" && (
@@ -239,11 +271,21 @@ export function GmailMailboxCard() {
                 )}
 
                 <div className="flex gap-2">
-                  {mailbox.status !== "active" && (
-                    <Button size="sm" variant="outline" onClick={connect}>
-                      Reconnect
-                    </Button>
-                  )}
+                  {mailbox.status !== "active" &&
+                    (mailbox.connectedVia === "invite" ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy !== null}
+                        onClick={() => void newClientLink(mailbox)}
+                      >
+                        Make a reconnect link
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="outline" onClick={connect}>
+                        Reconnect
+                      </Button>
+                    ))}
                   <Button
                     size="sm"
                     variant="outline"
@@ -258,10 +300,15 @@ export function GmailMailboxCard() {
                     Disconnect
                   </Button>
                 </div>
+                {reconnectLink?.mailboxId === mailbox.id && (
+                  <CreatedInviteLink link={reconnectLink.link} />
+                )}
               </div>
             ))}
+            {linkError && <p className="text-xs text-destructive">{linkError}</p>}
           </div>
         )}
+        <GmailInvitesSection onChanged={() => void load()} />
       </CardContent>
       <CardFooter>
         <Button variant="outline" className="w-full" onClick={connect}>

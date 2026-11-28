@@ -23,7 +23,7 @@ export async function GET() {
   // holds; the callback requires both to match (see lib/send/gmail-state.ts).
   // SameSite=Lax still sends it on Google's top-level redirect back to us.
   const nonce = newGmailNonce();
-  const response = NextResponse.redirect(buildGmailConsentUrl(userId, organizationId, nonce));
+  const response = NextResponse.redirect(buildGmailConsentUrl({ userId }, organizationId, nonce));
   response.cookies.set(GMAIL_NONCE_COOKIE, nonce, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
