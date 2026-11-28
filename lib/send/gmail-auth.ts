@@ -58,7 +58,7 @@ export function verifyGmailState(state: string): GmailStateClaim | null {
  * also be set as the GMAIL_NONCE_COOKIE cookie on the same response.
  */
 export function buildGmailConsentUrl(
-  userId: string,
+  who: { userId: string } | { inviteId: string },
   organizationId: string,
   nonce: string,
 ): string {
@@ -71,7 +71,9 @@ export function buildGmailConsentUrl(
     prompt: "consent",
     scope: [GMAIL_SEND_SCOPE, USERINFO_EMAIL_SCOPE],
     state: signGmailState(
-      { userId, organizationId, nonce, issuedAt: Date.now() },
+      "inviteId" in who
+        ? { inviteId: who.inviteId, organizationId, nonce, issuedAt: Date.now() }
+        : { userId: who.userId, organizationId, nonce, issuedAt: Date.now() },
       stateSecret(),
     ),
   });

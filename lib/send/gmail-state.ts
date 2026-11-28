@@ -14,6 +14,12 @@
 //        GMAIL_STATE_MAX_AGE_MS, so a leaked state stops working quickly.
 // The callback separately requires the signed-in user to be the user in the
 // state, and still a member of its workspace.
+//
+// A state started from a "Connect your Gmail" invite link carries the
+// invite's id (i) instead of a user (u): the client who opens the link is
+// not signed in to LetterStack. The callback then checks the invite is
+// still usable instead of checking a session. The nonce cookie still ties
+// the flow to the browser that opened the link.
 
 import crypto from "node:crypto";
 
@@ -21,11 +27,15 @@ export const GMAIL_STATE_MAX_AGE_MS = 10 * 60 * 1000;
 export const GMAIL_NONCE_COOKIE = "ls_gmail_oauth_nonce";
 
 export type GmailStateClaim = {
-  userId: string;
   organizationId: string;
   nonce: string;
   issuedAt: number;
-};
+} & (
+  /** Started by a signed-in member from the Domains page. */
+  | { userId: string; inviteId?: undefined }
+  /** Started by a client from an invite link. */
+  | { inviteId: string; userId?: undefined }
+);
 
 function b64url(buf: Buffer): string {
   return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -53,7 +63,7 @@ export function signGmailState(claim: GmailStateClaim, secret: string): string {
   const payload = b64url(
     Buffer.from(
       JSON.stringify({
-        u: claim.userId,
+        ...(claim.inviteId !== undefined ? { i: claim.inviteId } : { u: claim.userId }),
         o: claim.organizationId,
         n: claim.nonce,
         t: claim.issuedAt,
@@ -85,9 +95,12 @@ export function verifyGmailState(
     return null;
   }
   if (!obj || typeof obj !== "object") return null;
-  const { u, o, n, t } = obj as Record<string, unknown>;
+  const { u, i, o, n, t } = obj as Record<string, unknown>;
+  // Exactly one of a user or an invite.
+  const hasUser = typeof u === "string" && Boolean(u);
+  const hasInvite = typeof i === "string" && Boolean(i);
   if (
-    typeof u !== "string" ||
+    hasUser === hasInvite ||
     typeof o !== "string" ||
     typeof n !== "string" ||
     !n ||
@@ -99,5 +112,6 @@ export function verifyGmailState(
   const age = now - t;
   if (age > GMAIL_STATE_MAX_AGE_MS || age < -60_000) return null;
 
-  return { userId: u, organizationId: o, nonce: n, issuedAt: t };
+  const base = { organizationId: o, nonce: n, issuedAt: t };
+  return hasInvite ? { ...base, inviteId: i as string } : { ...base, userId: u as string };
 }

@@ -52,6 +52,24 @@ describe("gmail OAuth state", () => {
     expect(verifyGmailState(`${payload}.${sig}`, SECRET, NOW)).toBeNull();
   });
 
+  it("round-trips an invite state, which carries no user", () => {
+    const invite = { inviteId: "inv-1", organizationId: "org-1", nonce: "nonce-abc", issuedAt: NOW };
+    const verified = verifyGmailState(signGmailState(invite, SECRET), SECRET, NOW + 1000);
+    expect(verified).toEqual(invite);
+    expect(verified?.userId).toBeUndefined();
+  });
+
+  it("rejects a state that names both a user and an invite, or neither", () => {
+    for (const body of [
+      { u: "user-1", i: "inv-1", o: "org-1", n: "x", t: NOW },
+      { o: "org-1", n: "x", t: NOW },
+    ]) {
+      const payload = Buffer.from(JSON.stringify(body)).toString("base64url");
+      const sig = createHmac("sha256", SECRET).update(payload).digest("base64url");
+      expect(verifyGmailState(`${payload}.${sig}`, SECRET, NOW)).toBeNull();
+    }
+  });
+
   it("rejects garbage", () => {
     expect(verifyGmailState("", SECRET, NOW)).toBeNull();
     expect(verifyGmailState("abc", SECRET, NOW)).toBeNull();
