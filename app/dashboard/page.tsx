@@ -145,6 +145,13 @@ function shortDate(iso: string | null) {
   });
 }
 
+// Y-axis ticks as "850", "1.2K", "60K", so a busy day's numbers stay short
+// enough to fit beside the chart. The tooltip still shows the exact count.
+const compactCount = new Intl.NumberFormat("en", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
 const RECENT_CAMPAIGNS_COLLAPSED_COUNT = 4;
 
 const emailActivityConfig = {
@@ -433,7 +440,7 @@ export default function DashboardHome() {
                 config={emailActivityConfig}
                 data={series}
                 className="h-56 w-full"
-                chartProps={{ margin: { left: -12, right: 8 } }}
+                chartProps={{ margin: { left: 0, right: 8 } }}
               >
                 <EvilAreaGrid strokeOpacity={0.35} />
                 <EvilAreaXAxis
@@ -446,7 +453,13 @@ export default function DashboardHome() {
                     })
                   }
                 />
-                <EvilAreaYAxis allowDecimals={false} width={40} />
+                {/* "auto" sizes the axis to its widest label, so 4 and 5
+                    digit counts are not cut off at the card edge. */}
+                <EvilAreaYAxis
+                  allowDecimals={false}
+                  width="auto"
+                  tickFormatter={(value: number) => compactCount.format(value)}
+                />
                 <EvilAreaTooltip />
                 <EvilArea dataKey="delivered" />
                 <EvilArea dataKey="opened" />
