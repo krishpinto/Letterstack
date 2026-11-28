@@ -1,5 +1,7 @@
 import type {
   ArticleCardBlock,
+  BadgeBlock,
+  BadgeSize,
   ButtonBlock,
   ButtonVariant,
   ColumnsBlock,
@@ -14,6 +16,12 @@ import type {
   TextBlock,
   VideoBlock,
 } from "./document";
+import {
+  BUTTON_ICON_HTML,
+  isDesignedButton,
+  resolveButtonDesign,
+  type ButtonDesign,
+} from "./buttons";
 import { googleFontsHref } from "./fonts";
 import { htmlToText, linkText } from "./plain-text";
 import { normalizeImageUrl, normalizeLinkUrl, sanitizeEmailDocument } from "./sanitize";
@@ -63,7 +71,7 @@ export function compileEmailDocument(input: EmailDocument): CompiledEmail {
       @media only screen and (max-width:480px) {
         .ls-col { display:block !important; width:100% !important; box-sizing:border-box; }
         .ls-gap { display:none !important; }
-        .ls-col.ls-row { display:table-cell !important; width:auto !important; }
+        .ls-col.ls-row { display:table-cell !important; width:auto !important; }${mobileRules(document)}
       }
     </style>
   </head>
@@ -211,6 +219,42 @@ function withNormalizedUrls(document: EmailDocument): EmailDocument {
   return { ...document, blocks };
 }
 
+/** A column's share of its row, as a percentage with one decimal. */
+function columnPercent(block: ColumnsBlock, column: ColumnsBlock["columns"][number]): number {
+  const total = block.columns.reduce((sum, c) => sum + (c.width || 1), 0) || 1;
+  return Math.round(((column.width || 1) / total) * 1000) / 10;
+}
+
+function hasUnequalWidths(block: ColumnsBlock): boolean {
+  return block.columns.some((c) => (c.width || 1) !== (block.columns[0]?.width || 1));
+}
+
+/** Class that pins a "stay in a row" column to its share on phones. */
+function rowWidthClass(percent: number): string {
+  return `ls-w${String(percent).replace(".", "-")}`;
+}
+
+/**
+ * Extra rules for the mobile media query, only for features the email uses —
+ * a document without them gets the media query it always had.
+ *
+ * Columns that stay in a row on phones normally go to width:auto, which
+ * throws their ratio away; a row with unequal widths pins each cell to its
+ * share instead.
+ */
+function mobileRules(document: EmailDocument): string {
+  const rules = new Set<string>();
+  for (const block of document.blocks) {
+    if (block.type === "columns" && block.mobile === "row" && hasUnequalWidths(block)) {
+      for (const column of block.columns) {
+        const percent = columnPercent(block, column);
+        rules.add(`.ls-col.ls-row.${rowWidthClass(percent)} { width:${percent}% !important; }`);
+      }
+    }
+  }
+  return [...rules].map((rule) => `\n        ${rule}`).join("");
+}
+
 /** Width inside the content table's side padding, in pixels. */
 function contentWidth(document: EmailDocument): number {
   return Math.max(1, document.settings.maxWidth - document.settings.padding * 2);
@@ -227,6 +271,12 @@ const BLOCK_STYLE_FIELDS = [
   "borderColor",
   "columnBackgroundColor",
   "fontFamily",
+  "pillColor",
+  "pillTextColor",
+  "buttonColor",
+  "buttonTextColor",
+  "secondaryButtonColor",
+  "secondaryButtonTextColor",
 ] as const;
 
 /**
@@ -338,7 +388,57 @@ function renderBlockInner(block: EmailBlock, document: EmailDocument): string {
       return renderLogoBlock(block, document);
     case "footer":
       return renderFooterBlock(block, document);
+    case "badge":
+      return renderBadgeBlock(block, document);
   }
+}
+
+const BADGE_SIZES: Record<BadgeSize, { font: number; py: number; px: number }> = {
+  sm: { font: 11, py: 4, px: 10 },
+  md: { font: 12, py: 6, px: 14 },
+  lg: { font: 14, py: 8, px: 18 },
+};
+
+/**
+ * A pill label as a one-cell table: the cell carries the fill and padding,
+ * which Outlook honours (it ignores padding on inline elements). Outlook on
+ * Windows draws the corners square.
+ */
+function badgePill(
+  label: string,
+  opts: {
+    background: string;
+    color: string;
+    radius: number;
+    size: BadgeSize;
+    uppercase: boolean;
+    fontFamily: string;
+    align: string;
+  },
+): string {
+  const z = BADGE_SIZES[opts.size];
+  const caps = opts.uppercase ? "letter-spacing:1px;text-transform:uppercase;" : "letter-spacing:0;";
+  return `<table role="presentation" cellspacing="0" cellpadding="0" border="0" align="${opts.align}" style="border-collapse:separate;"><tr><td bgcolor="${opts.background}" style="background:${opts.background};border-radius:${opts.radius}px;padding:${z.py}px ${z.px}px;mso-padding-alt:${z.py}px ${z.px}px;color:${opts.color};font-family:${opts.fontFamily};font-size:${z.font}px;line-height:1.2;font-weight:700;${caps}white-space:nowrap;">${escapeHtml(label)}</td></tr></table>`;
+}
+
+function renderBadgeBlock(block: BadgeBlock, document: EmailDocument) {
+  if (!block.text.trim()) return "";
+  const p = document.settings.padding;
+  const pill = badgePill(block.text, {
+    background: block.pillColor ?? document.settings.accentColor,
+    color: block.pillTextColor ?? "#ffffff",
+    radius: block.radius,
+    size: block.size,
+    uppercase: block.uppercase,
+    fontFamily: document.settings.fontFamily,
+    align: block.align,
+  });
+  return `
+            <tr>
+              <td align="${block.align}" style="padding:24px ${p}px 0 ${p}px;">
+                ${pill}
+              </td>
+            </tr>`;
 }
 
 function renderTextBlock(block: TextBlock, document: EmailDocument) {
@@ -346,9 +446,19 @@ function renderTextBlock(block: TextBlock, document: EmailDocument) {
   const ff = document.settings.fontFamily;
   const p = document.settings.padding;
 
-  const eyebrow = block.eyebrow
-    ? `<p style="margin:0 0 8px 0;color:${document.settings.accentColor};font-family:${ff};font-size:12px;font-weight:700;letter-spacing:0;text-transform:uppercase;">${escapeHtml(block.eyebrow)}</p>`
-    : "";
+  const eyebrow = !block.eyebrow
+    ? ""
+    : block.eyebrowStyle === "badge"
+      ? `${badgePill(block.eyebrow, {
+          background: document.settings.accentColor,
+          color: "#ffffff",
+          radius: 999,
+          size: "sm",
+          uppercase: true,
+          fontFamily: ff,
+          align: block.align,
+        })}<div style="height:12px;line-height:12px;font-size:1px;">&nbsp;</div>`
+      : `<p style="margin:0 0 8px 0;color:${document.settings.accentColor};font-family:${ff};font-size:12px;font-weight:700;letter-spacing:0;text-transform:uppercase;">${escapeHtml(block.eyebrow)}</p>`;
 
   const headingHtml = stripOuterP(block.heading);
   const bodyType = textType(document, "body", "font-size:16px;line-height:1.65;");
@@ -516,8 +626,13 @@ function renderColumnsBlock(block: ColumnsBlock, document: EmailDocument): strin
   const radius = block.borderRadius ? `border-radius:${block.borderRadius}px;` : "";
   const bg = block.columnBackgroundColor ? `background:${block.columnBackgroundColor};` : "";
 
-  // On mobile, columns stack to full width unless the block opts to stay in a row.
-  const colClass = block.mobile === "row" ? "ls-col ls-row" : "ls-col";
+  // On mobile, columns stack to full width unless the block opts to stay in a
+  // row; a row with unequal widths keeps them (see mobileRules).
+  const pinWidths = block.mobile === "row" && hasUnequalWidths(block);
+  const colClassFor = (column: ColumnsBlock["columns"][number]) =>
+    block.mobile === "row"
+      ? `ls-col ls-row${pinWidths ? ` ${rowWidthClass(columnPercent(block, column))}` : ""}`
+      : "ls-col";
   const ff = document.settings.fontFamily;
   // The block's own text colour, as the canvas shows it.
   const textColor = block.textColor ?? document.settings.textColor;
@@ -572,7 +687,7 @@ function renderColumnsBlock(block: ColumnsBlock, document: EmailDocument): strin
                         <div style="margin:0 0 ${cta ? "12px" : "0"} 0;color:${textColor};font-family:${ff};${columnBodyType}">${bodyHtml}</div>
                         ${cta}`;
       return `
-                    <td class="${colClass}"${reverse ? ' dir="ltr"' : ""} valign="${valign}" width="${widthPct}%" style="width:${widthPct}%;vertical-align:${valign};padding:${block.cellPadding}px;${bg}${border}${radius}box-sizing:border-box;">
+                    <td class="${colClassFor(column)}"${reverse ? ' dir="ltr"' : ""} valign="${valign}" width="${widthPct}%" style="width:${widthPct}%;vertical-align:${valign};padding:${block.cellPadding}px;${bg}${border}${radius}box-sizing:border-box;">
                       ${inner}
                     </td>`;
     })
@@ -667,6 +782,7 @@ function blockToText(block: EmailBlock): string[] {
     case "image":
       return [block.src && block.href ? linkText(block.alt || "Image", block.href) : ""];
     case "button":
+      // The trailing icon is decoration; the plain-text part keeps the label.
       return getButtonItems(block).map((button) => linkText(button.label, button.href));
     case "divider":
     case "spacer":
@@ -707,6 +823,8 @@ function blockToText(block: EmailBlock): string[] {
       ];
     case "logo":
       return [block.src && block.href ? linkText(block.alt, block.href) : ""];
+    case "badge":
+      return [block.text];
     case "footer":
       // The compiler already appends a guaranteed unsubscribe section to every
       // email, so the footer block carries only the identity lines.
@@ -886,11 +1004,63 @@ function renderButtonCell(
                     </td>`;
 }
 
+/**
+ * A designed button: the theme-token cell above, plus VML. Outlook on Windows
+ * draws a <v:roundrect> — rounded corners, fill and border intact — and every
+ * other client gets the padded link. VML needs a fixed width and height, so
+ * the width is estimated from the label (full-width buttons use the content
+ * width); the label is centred inside it, so an estimate a little wide is
+ * harmless.
+ */
+function renderDesignedButtonCell(
+  button: { label: string; href: string },
+  design: ButtonDesign,
+  document: EmailDocument,
+  full: boolean,
+): string {
+  const ff = document.settings.fontFamily;
+  const label = escapeHtml(button.label) + (design.icon ? `&nbsp;${BUTTON_ICON_HTML[design.icon]}` : "");
+  const lineHeight = Math.round(design.fontSize * 1.2);
+  const height = lineHeight + design.paddingY * 2 + 2;
+  const width = full
+    ? contentWidth(document)
+    : Math.ceil(
+        button.label.length * design.fontSize * 0.6 +
+          (design.icon ? design.fontSize * 1.2 : 0) +
+          design.paddingX * 2 +
+          2,
+      );
+  const arcsize = Math.min(50, Math.round((design.radius / height) * 100));
+  const href = hrefAttr(button.href);
+  return `<td align="center"${full ? ' width="100%"' : ""} style="border-radius:${design.radius}px;">
+                      <!--[if mso]>
+                      <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word"${href} style="height:${height}px;v-text-anchor:middle;width:${width}px;" arcsize="${arcsize}%" strokecolor="${design.border}" strokeweight="1px" fillcolor="${design.background}">
+                        <w:anchorlock/>
+                        <center style="color:${design.color};font-family:${ff};font-size:${design.fontSize}px;font-weight:bold;">${label}</center>
+                      </v:roundrect>
+                      <![endif]-->
+                      <!--[if !mso]><!--><a${href} style="display:${full ? "block" : "inline-block"};background:${design.background};border:1px solid ${design.border};border-radius:${design.radius}px;color:${design.color};font-family:${ff};font-size:${design.fontSize}px;font-weight:700;line-height:${lineHeight}px;padding:${design.paddingY}px ${design.paddingX}px;text-align:center;text-decoration:none;"><span style="color:${design.color};">${label}</span></a><!--<![endif]-->
+                    </td>`;
+}
+
 function renderButtonBlock(block: ButtonBlock, document: EmailDocument) {
   const p = document.settings.padding;
   const full = block.fullWidth ?? false;
-  const cells = getButtonItems(block).map((button) =>
-    renderButtonCell(button, document, full),
+  const designed = isDesignedButton(block);
+  const cells = getButtonItems(block).map((button, index) =>
+    designed
+      ? renderDesignedButtonCell(
+          button,
+          resolveButtonDesign(
+            block,
+            index === 0 ? "primary" : "secondary",
+            button.variant,
+            document.settings,
+          ),
+          document,
+          full,
+        )
+      : renderButtonCell(button, document, full),
   );
 
   // Stretched buttons fill the content width, one per row, 8px apart; the

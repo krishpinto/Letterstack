@@ -21,6 +21,11 @@ import {
   type RawHtmlBlock,
   type TextBlock,
 } from "@/lib/email/document";
+import {
+  BUTTON_ICON_TEXT,
+  isDesignedButton,
+  resolveButtonDesign,
+} from "@/lib/email/buttons";
 import { htmlToText } from "@/lib/email/plain-text";
 import { safeColor, safeFontFamily } from "@/lib/email/sanitize";
 import { socialIconSrc, socialLabel } from "@/lib/email/social";
@@ -165,6 +170,50 @@ function RawHtmlFrame({
       className="pointer-events-none block w-full border-0"
       style={{ height }}
     />
+  );
+}
+
+const BADGE_SIZES = {
+  sm: { fontSize: 11, padding: "4px 10px" },
+  md: { fontSize: 12, padding: "6px 14px" },
+  lg: { fontSize: 14, padding: "8px 18px" },
+} as const;
+
+/** The badge pill as the compiler draws it (see badgePill in the compiler). */
+function BadgePill({
+  label,
+  background,
+  color,
+  radius,
+  size,
+  uppercase,
+  muted,
+}: {
+  label: string;
+  background: string;
+  color: string;
+  radius: number;
+  size: keyof typeof BADGE_SIZES;
+  uppercase: boolean;
+  muted?: boolean;
+}) {
+  return (
+    <span
+      className={cn("inline-block whitespace-nowrap", muted && "opacity-40")}
+      style={{
+        background,
+        color,
+        borderRadius: radius,
+        fontSize: BADGE_SIZES[size].fontSize,
+        padding: BADGE_SIZES[size].padding,
+        fontWeight: 700,
+        lineHeight: 1.2,
+        letterSpacing: uppercase ? 1 : 0,
+        textTransform: uppercase ? "uppercase" : "none",
+      }}
+    >
+      {label}
+    </span>
   );
 }
 
@@ -327,10 +376,36 @@ export function CanvasBlockPreview({
         </div>
       );
 
+    case "badge":
+      return (
+        <div style={{ padding: `24px ${s.padding}px 0`, textAlign: block.align, fontFamily: s.fontFamily }}>
+          <BadgePill
+            label={block.text || "Badge"}
+            background={block.pillColor ?? s.accentColor}
+            color={block.pillTextColor ?? "#ffffff"}
+            radius={block.radius}
+            size={block.size}
+            uppercase={block.uppercase}
+            muted={!block.text.trim()}
+          />
+        </div>
+      );
+
     case "text":
       return (
         <div style={{ padding: `28px ${s.padding}px 18px`, textAlign: block.align, fontFamily: s.fontFamily }}>
-          {(block.eyebrow || editable) && (
+          {block.eyebrow && block.eyebrowStyle === "badge" && !editable ? (
+            <div style={{ marginBottom: 12 }}>
+              <BadgePill
+                label={block.eyebrow}
+                background={s.accentColor}
+                color="#ffffff"
+                radius={999}
+                size="sm"
+                uppercase
+              />
+            </div>
+          ) : (block.eyebrow || editable) && (
             editable ? (
               <textarea
                 value={block.eyebrow ?? ""}
@@ -557,6 +632,41 @@ export function CanvasBlockPreview({
 
     case "button": {
       const full = block.fullWidth ?? false;
+      if (isDesignedButton(block)) {
+        return (
+          <div style={{ padding: `4px ${s.padding}px 12px`, textAlign: full ? "center" : block.align, fontFamily: s.fontFamily }}>
+            <span className={cn(full ? "flex flex-col gap-2" : "inline-flex flex-wrap gap-2 align-top")}>
+              {getButtonItems(block).map((button, index) => {
+                const d = resolveButtonDesign(
+                  block,
+                  index === 0 ? "primary" : "secondary",
+                  button.variant,
+                  s,
+                );
+                return (
+                  <span
+                    key={`${button.label}-${index}`}
+                    className={cn("inline-block", full && "block w-full text-center")}
+                    style={{
+                      backgroundColor: d.background,
+                      color: d.color,
+                      border: `1px solid ${d.border}`,
+                      borderRadius: d.radius,
+                      fontSize: d.fontSize,
+                      fontWeight: 700,
+                      lineHeight: 1.2,
+                      padding: `${d.paddingY}px ${d.paddingX}px`,
+                    }}
+                  >
+                    {button.label}
+                    {d.icon && <>&nbsp;{BUTTON_ICON_TEXT[d.icon]}</>}
+                  </span>
+                );
+              })}
+            </span>
+          </div>
+        );
+      }
       return (
         <div style={{ padding: `4px ${s.padding}px 12px`, textAlign: full ? "center" : block.align, fontFamily: s.fontFamily }}>
           <span className={cn(full ? "flex flex-col gap-2" : "inline-flex flex-wrap gap-2 align-top")}>

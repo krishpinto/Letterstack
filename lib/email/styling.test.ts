@@ -5,6 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { compileEmailDocument } from "./compiler";
 import {
+  applyColumnRatio,
+  columnRatioLabel,
   createBlock,
   createDocument,
   type EmailBlock,
@@ -174,5 +176,169 @@ describe("two-tone headlines", () => {
       doc([block("heading", { text: `<p>Line one</p>${TWO_TONE}` })]),
     );
     expect(html).toContain('<span style="color: rgb(224, 92, 58);">season</span>');
+  });
+});
+
+describe("badge block", () => {
+  it("renders a pill cell with its own colours, radius and alignment", () => {
+    const { html, text } = compileEmailDocument(
+      doc([
+        block("badge", {
+          text: "Members only",
+          pillColor: "#0F3D2E",
+          pillTextColor: "#F5E6C8",
+          radius: 999,
+          size: "lg",
+          align: "center",
+        }),
+      ]),
+    );
+    const cell = parse(html).querySelector<HTMLElement>("td[bgcolor]")!;
+    expect(cell.textContent).toBe("Members only");
+    expect(cell.getAttribute("bgcolor")).toBe("#0F3D2E");
+    expect(cell.style.borderRadius).toBe("999px");
+    expect(cell.style.color).toBe("rgb(245, 230, 200)");
+    expect(cell.style.fontSize).toBe("14px");
+    expect(cell.style.textTransform).toBe("uppercase");
+    expect(cell.closest("table")?.getAttribute("align")).toBe("center");
+    expect(text).toContain("Members only");
+  });
+
+  it("defaults to the theme accent and leaves an empty badge out", () => {
+    const { html } = compileEmailDocument(
+      doc([block("badge"), block("badge", { text: "  " })], { accentColor: "#123456" }),
+    );
+    expect(html.match(/bgcolor="#123456"/g)).toHaveLength(1);
+  });
+
+  it("escapes the label", () => {
+    const { html } = compileEmailDocument(doc([block("badge", { text: "<b>x</b>" })]));
+    expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+  });
+
+  it("draws a text-section eyebrow as a pill only when asked", () => {
+    const plain = compileEmailDocument(doc([block("text", { eyebrow: "Issue 4" })])).html;
+    const pill = compileEmailDocument(
+      doc([block("text", { eyebrow: "Issue 4", eyebrowStyle: "badge" })]),
+    ).html;
+    expect(plain).not.toContain("border-radius:999px");
+    expect(pill).toContain("border-radius:999px");
+  });
+
+  it("sanitizes badge colours", () => {
+    const clean = sanitizeEmailDocument(
+      doc([block("badge", { pillColor: "red;x:y", pillTextColor: "#fff" })]),
+    );
+    expect(clean.blocks[0]).toMatchObject({ pillColor: undefined, pillTextColor: "#fff" });
+  });
+});
+
+describe("designed buttons", () => {
+  it("keeps theme buttons on the theme renderer, without VML", () => {
+    const { html } = compileEmailDocument(doc([block("button", { label: "Go", href: "https://example.com" })]));
+    expect(html).not.toContain("v:roundrect");
+  });
+
+  it("draws a pill in VML for Outlook and as a padded link elsewhere", () => {
+    const { html } = compileEmailDocument(
+      doc([
+        block("button", {
+          label: "Join the club",
+          href: "https://example.com/join",
+          shape: "pill",
+          size: "lg",
+          icon: "arrow",
+          buttonColor: "#0F3D2E",
+          buttonTextColor: "#F5E6C8",
+        }),
+      ]),
+    );
+    // VML lives in an MSO conditional so only Outlook parses it.
+    const vml = html.match(/<!--\[if mso\]>\s*<v:roundrect[\s\S]*?<\/v:roundrect>\s*<!\[endif\]-->/)?.[0];
+    expect(vml).toBeDefined();
+    expect(vml).toContain('href="https://example.com/join"');
+    expect(vml).toContain('arcsize="50%"');
+    expect(vml).toContain('fillcolor="#0F3D2E"');
+    expect(vml).toContain("height:60px;"); // round(18px * 1.2) + 2 * 18px padding + 2px border
+    expect(vml).toContain("Join the club&nbsp;&rarr;</center>");
+
+    const link = parse(html).querySelector<HTMLAnchorElement>('a[href="https://example.com/join"]')!;
+    expect(link.style.borderRadius).toBe("999px");
+    expect(link.style.background).toContain("rgb(15, 61, 46)");
+    expect(link.style.padding).toBe("18px 34px");
+    expect(link.textContent).toBe("Join the club →");
+  });
+
+  it("uses the content width for a full-width VML button", () => {
+    const { html } = compileEmailDocument(
+      doc([block("button", { label: "RSVP", shape: "rounded", fullWidth: true })], {
+        maxWidth: 600,
+        padding: 24,
+      }),
+    );
+    expect(html).toContain("width:552px;");
+    expect(html).toMatch(/arcsize="\d+%"/);
+  });
+
+  it("colours the second button independently", () => {
+    const { html } = compileEmailDocument(
+      doc([
+        block("button", {
+          secondaryLabel: "Details",
+          secondaryHref: "https://example.com/d",
+          secondaryVariant: "secondary",
+          secondaryButtonColor: "#ffeecc",
+          shape: "square",
+        }),
+      ]),
+    );
+    expect(html).toContain('fillcolor="#ffeecc"');
+    expect(html).toContain('arcsize="0%"');
+  });
+
+  it("drops unknown shapes and bad colours", () => {
+    const clean = sanitizeEmailDocument(
+      doc([block("button", { shape: "blob" as never, buttonColor: "url(x)", icon: "star" as never })]),
+    );
+    expect(clean.blocks[0]).toMatchObject({ shape: undefined, buttonColor: undefined, icon: undefined });
+  });
+});
+
+describe("unequal columns", () => {
+  type Columns = Extract<EmailBlock, { type: "columns" }>;
+  const columns = (patch: Partial<Columns> = {}) => block("columns", patch) as Columns;
+
+  it("applies a ratio, keeping existing cell content", () => {
+    const start = columns();
+    start.columns[0].heading = "<p>Kept</p>";
+    const next = applyColumnRatio(start, [1, 2, 1]);
+    expect(next.columns.map((c) => c.width)).toEqual([1, 2, 1]);
+    expect(next.columns[0].heading).toBe("<p>Kept</p>");
+    expect(next.columns[0].id).toBe(start.columns[0].id);
+    expect(columnRatioLabel(next)).toBe("1:2:1");
+    expect(columnRatioLabel(applyColumnRatio(next, [2, 1]))).toBe("2:1");
+  });
+
+  it("writes each column's share on desktop and stacks them on phones", () => {
+    const { html } = compileEmailDocument(doc([applyColumnRatio(columns(), [1, 2])]));
+    const cells = [...parse(html).querySelectorAll<HTMLElement>("td.ls-col")];
+    expect(cells.map((td) => td.getAttribute("width"))).toEqual(["33.3%", "66.7%"]);
+    // Stacking uses the media query every email already has.
+    expect(html).toContain(".ls-col { display:block !important; width:100% !important;");
+    expect(html).not.toContain(".ls-col.ls-row.ls-w");
+  });
+
+  it("keeps the ratio on phones when the row stays side by side", () => {
+    const { html } = compileEmailDocument(
+      doc([applyColumnRatio(columns({ mobile: "row" }), [1, 2])]),
+    );
+    expect(html).toContain(".ls-col.ls-row.ls-w33-3 { width:33.3% !important; }");
+    expect(html).toContain(".ls-col.ls-row.ls-w66-7 { width:66.7% !important; }");
+    expect(html).toContain('class="ls-col ls-row ls-w66-7"');
+  });
+
+  it("adds no rules for an equal row", () => {
+    const { html } = compileEmailDocument(doc([columns({ mobile: "row" })]));
+    expect(html).not.toContain("ls-w50");
   });
 });

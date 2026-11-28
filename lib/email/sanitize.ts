@@ -164,6 +164,11 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
   return allowed.includes(value as T) ? (value as T) : fallback;
 }
 
+/** One of `allowed`, or undefined — never a default, so absent stays absent. */
+function optionalOneOf<T extends string>(value: unknown, allowed: readonly T[]): T | undefined {
+  return allowed.includes(value as T) ? (value as T) : undefined;
+}
+
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
@@ -404,6 +409,10 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
         ...base,
         type: "text",
         eyebrow: optionalText(block.eyebrow),
+        eyebrowStyle:
+          block.eyebrowStyle === undefined
+            ? undefined
+            : oneOf(block.eyebrowStyle, ["text", "badge"] as const, "text"),
         heading: sanitizeEmailHtml(block.heading),
         body: sanitizeEmailHtml(block.body),
         align,
@@ -459,6 +468,13 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
           block.secondaryVariant === undefined
             ? undefined
             : oneOf(block.secondaryVariant, BUTTON_VARIANTS, "secondary"),
+        buttonColor: safeColor(block.buttonColor),
+        buttonTextColor: safeColor(block.buttonTextColor),
+        secondaryButtonColor: safeColor(block.secondaryButtonColor),
+        secondaryButtonTextColor: safeColor(block.secondaryButtonTextColor),
+        shape: optionalOneOf(block.shape, ["pill", "rounded", "square"] as const),
+        size: optionalOneOf(block.size, ["sm", "md", "lg"] as const),
+        icon: optionalOneOf(block.icon, ["arrow", "chevron"] as const),
       };
     case "divider":
       return { ...block, ...base, type: "divider" };
@@ -533,6 +549,19 @@ export function sanitizeBlock(raw: unknown): EmailBlock | null {
         type: "footer",
         companyName: text(block.companyName),
         address: text(block.address),
+      };
+    case "badge":
+      return {
+        ...block,
+        ...base,
+        type: "badge",
+        text: text(block.text),
+        align,
+        pillColor: safeColor(block.pillColor),
+        pillTextColor: safeColor(block.pillTextColor),
+        radius: safeNumber(block.radius, 999, 0, 999),
+        size: oneOf(block.size, ["sm", "md", "lg"] as const, "md"),
+        uppercase: typeof block.uppercase === "boolean" ? block.uppercase : true,
       };
     default:
       return null;

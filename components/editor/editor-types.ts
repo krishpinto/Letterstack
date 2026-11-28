@@ -8,6 +8,7 @@ import {
   News01Icon,
   Share01Icon,
   StarIcon,
+  Tag01Icon,
   TextAlignJustifyCenterIcon,
   TextIcon,
   Video01Icon,
@@ -36,6 +37,7 @@ export const BLOCK_LABELS: Record<EmailBlock["type"], string> = {
   social:      "Social",
   logo:        "Logo",
   footer:      "Footer",
+  badge:       "Badge",
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -49,6 +51,7 @@ type BlockEntry = { type: EmailBlock["type"]; label: string; icon: any };
 export const BASE_BLOCKS: BlockEntry[] = [
   { type: "image",     label: "Image",     icon: Image01Icon },
   { type: "heading",   label: "Heading",   icon: TextIcon },
+  { type: "badge",     label: "Badge",     icon: Tag01Icon },
   { type: "paragraph", label: "Paragraph", icon: TextAlignJustifyCenterIcon },
   { type: "button",    label: "Button",    icon: Cursor01Icon },
   { type: "divider",   label: "Divider",   icon: TextAlignJustifyCenterIcon },

@@ -28,6 +28,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { SocialLinksField } from "./social-links-field";
 import {
   Tooltip,
@@ -37,10 +38,14 @@ import {
 import { HtmlCodeField } from "./html-code-field";
 import { OptionToggle, SliderField } from "./inspector-controls";
 import {
-  createColumn,
+  applyColumnRatio,
+  columnRatioLabel,
+  COLUMN_RATIOS,
   updateBlock,
   type ArticleCardBlock,
   type ArticleCtaStyle,
+  type BadgeBlock,
+  type BadgeSize,
   type BorderStyle,
   type ButtonBlock,
   type ButtonVariant,
@@ -62,6 +67,12 @@ import {
   type VideoBlock,
 } from "@/lib/email/document";
 import { headingTypeStyle, type HeadingLevel } from "@/lib/email/typography";
+import {
+  isDesignedButton,
+  type ButtonIcon,
+  type ButtonShape,
+  type ButtonSize,
+} from "@/lib/email/buttons";
 import { BLOCK_LABELS } from "./editor-types";
 import { ImageUploadInput } from "./image-upload-input";
 import { TypeOverrideFields } from "./type-scale-fields";
@@ -168,7 +179,7 @@ export function BlockInspector({
                 {block.type === "heading"     && <HeadingBlockFields     block={block} document={document} onChange={setBlock} />}
                 {block.type === "paragraph"   && <ParagraphBlockFields   block={block} onChange={setBlock} />}
                 {block.type === "image"       && <ImageBlockFields       block={block} onChange={setBlock} />}
-                {block.type === "button"      && <ButtonBlockFields      block={block} onChange={setBlock} />}
+                {block.type === "button"      && <ButtonBlockFields      block={block} document={document} onChange={setBlock} />}
                 {block.type === "columns"     && <ColumnsBlockFields     block={block} onChange={setBlock} />}
                 {block.type === "articleCard" && <ArticleCardBlockFields block={block} onChange={setBlock} />}
                 {block.type === "spacer"      && <SpacerBlockFields      block={block} onChange={setBlock} />}
@@ -177,6 +188,7 @@ export function BlockInspector({
                 {block.type === "social"      && <SocialBlockFields      block={block} onChange={setBlock} />}
                 {block.type === "logo"        && <LogoBlockFields        block={block} onChange={setBlock} />}
                 {block.type === "footer"      && <FooterBlockFields      block={block} onChange={setBlock} />}
+                {block.type === "badge"       && <BadgeBlockFields       block={block} document={document} onChange={setBlock} />}
                 {block.type === "divider" && (
                   <Field>
                     <FieldDescription>Renders as a 1px horizontal rule.</FieldDescription>
@@ -292,6 +304,18 @@ function TextBlockFields({
           onChange={(e) => onChange((b) => ({ ...b, eyebrow: e.target.value }) as TextBlock)}
         />
       </Field>
+      <Field>
+        <FieldLabel>Eyebrow style</FieldLabel>
+        <OptionToggle
+          ariaLabel="Eyebrow style"
+          value={block.eyebrowStyle ?? "text"}
+          onChange={(v) => onChange((b) => ({ ...b, eyebrowStyle: v as "text" | "badge" }) as TextBlock)}
+          options={[
+            { value: "text", label: "Text" },
+            { value: "badge", label: "Pill" },
+          ]}
+        />
+      </Field>
       <AlignmentField value={block.align} onChange={(align) => onChange((b) => ({ ...b, align }) as TextBlock)} />
     </>
   );
@@ -388,10 +412,19 @@ function ImageBlockFields({
 }
 
 function ButtonBlockFields({
-  block, onChange,
-}: { block: ButtonBlock; onChange: (u: (b: EmailBlock) => EmailBlock) => void }) {
+  block, document, onChange,
+}: {
+  block: ButtonBlock;
+  document: EmailDocument;
+  onChange: (u: (b: EmailBlock) => EmailBlock) => void;
+}) {
   const setButton = (patch: Partial<ButtonBlock>) =>
     onChange((b) => ({ ...b, ...patch }) as ButtonBlock);
+  const s = document.settings;
+  const themeFill = (variant: ButtonVariant | undefined) =>
+    variant === "secondary" ? s.secondaryButtonBackgroundColor : s.buttonBackgroundColor;
+  const themeText = (variant: ButtonVariant | undefined) =>
+    variant === "secondary" ? s.secondaryButtonTextColor : s.buttonTextColor;
 
   return (
     <>
@@ -409,6 +442,20 @@ function ButtonBlockFields({
       <ButtonVariantField
         value={block.variant ?? "primary"}
         onChange={(variant) => setButton({ variant })}
+      />
+      <ColorField
+        label="Button colour"
+        value={block.buttonColor}
+        fallback={themeFill(block.variant)}
+        placeholder="Theme"
+        onChange={(buttonColor) => setButton({ buttonColor })}
+      />
+      <ColorField
+        label="Label colour"
+        value={block.buttonTextColor}
+        fallback={themeText(block.variant)}
+        placeholder="Theme"
+        onChange={(buttonTextColor) => setButton({ buttonTextColor })}
       />
 
       {block.secondaryLabel ? (
@@ -454,6 +501,20 @@ function ButtonBlockFields({
             value={block.secondaryVariant ?? "secondary"}
             onChange={(variant) => setButton({ secondaryVariant: variant })}
           />
+          <ColorField
+            label="Button colour"
+            value={block.secondaryButtonColor}
+            fallback={themeFill(block.secondaryVariant ?? "secondary")}
+            placeholder="Theme"
+            onChange={(secondaryButtonColor) => setButton({ secondaryButtonColor })}
+          />
+          <ColorField
+            label="Label colour"
+            value={block.secondaryButtonTextColor}
+            fallback={themeText(block.secondaryVariant ?? "secondary")}
+            placeholder="Theme"
+            onChange={(secondaryButtonTextColor) => setButton({ secondaryButtonTextColor })}
+          />
         </>
       ) : (
         <Button
@@ -472,6 +533,56 @@ function ButtonBlockFields({
           Add secondary button
         </Button>
       )}
+
+      <Field>
+        <FieldTitle>Design</FieldTitle>
+      </Field>
+      <Field>
+        <FieldLabel>Shape</FieldLabel>
+        <OptionToggle
+          ariaLabel="Button shape"
+          value={block.shape ?? "theme"}
+          onChange={(v) => setButton({ shape: v === "theme" ? undefined : (v as ButtonShape) })}
+          options={[
+            { value: "theme", label: "Theme" },
+            { value: "pill", label: "Pill" },
+            { value: "rounded", label: "Rounded" },
+            { value: "square", label: "Square" },
+          ]}
+        />
+      </Field>
+      <Field>
+        <FieldLabel>Size</FieldLabel>
+        <OptionToggle
+          ariaLabel="Button size"
+          value={block.size ?? "theme"}
+          onChange={(v) => setButton({ size: v === "theme" ? undefined : (v as ButtonSize) })}
+          options={[
+            { value: "theme", label: "Theme" },
+            { value: "sm", label: "S" },
+            { value: "md", label: "M" },
+            { value: "lg", label: "L" },
+          ]}
+        />
+      </Field>
+      <Field>
+        <FieldLabel>Trailing icon</FieldLabel>
+        <OptionToggle
+          ariaLabel="Trailing icon"
+          value={block.icon ?? "none"}
+          onChange={(v) => setButton({ icon: v === "none" ? undefined : (v as ButtonIcon) })}
+          options={[
+            { value: "none", label: "None" },
+            { value: "arrow", label: "Arrow →" },
+            { value: "chevron", label: "Chevron ›" },
+          ]}
+        />
+        <FieldDescription>
+          {isDesignedButton(block)
+            ? "Outlook gets a VML button too, so the shape and colours show there."
+            : "Uses the theme's button style. Change anything here to design this button."}
+        </FieldDescription>
+      </Field>
 
       <Field>
         <FieldTitle>Layout</FieldTitle>
@@ -609,18 +720,9 @@ function ColumnsBlockFields({
   const set = (patch: Partial<ColumnsBlock>) =>
     onChange((b) => ({ ...b, ...patch }) as ColumnsBlock);
 
-  const setColumnCount = (count: number) =>
-    onChange((b) => {
-      if (b.type !== "columns") return b;
-      const cur = b.columns;
-      let next;
-      if (count > cur.length) {
-        next = [...cur, ...Array.from({ length: count - cur.length }, () => createColumn())];
-      } else {
-        next = cur.slice(0, count);
-      }
-      return { ...b, columns: next.map((c) => ({ ...c, width: 1 })) } as ColumnsBlock;
-    });
+  const setRatio = (widths: number[]) =>
+    onChange((b) => (b.type === "columns" ? applyColumnRatio(b, widths) : b));
+  const activeRatio = columnRatioLabel(block);
 
   const setColumn = (
     columnId: string,
@@ -639,14 +741,44 @@ function ColumnsBlockFields({
   return (
     <>
       <Field>
-        <FieldLabel>Number of columns</FieldLabel>
-        <OptionToggle
-          ariaLabel="Number of columns"
-          value={String(block.columns.length)}
-          onChange={(v) => setColumnCount(Number(v))}
-          options={[2, 3, 4].map((n) => ({ value: String(n), label: String(n) }))}
-        />
-        <FieldDescription>Preset email columns. Inner block dropping is disabled.</FieldDescription>
+        <FieldLabel>Layout</FieldLabel>
+        <div role="radiogroup" aria-label="Column layout" className="grid grid-cols-4 gap-1.5">
+          {COLUMN_RATIOS.map((ratio) => {
+            const active = activeRatio === ratio.label;
+            return (
+              <button
+                key={ratio.label}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                title={`Columns ${ratio.label}`}
+                onClick={() => setRatio(ratio.widths)}
+                className={cn(
+                  "flex flex-col items-center gap-1 rounded-lg border p-1.5 transition-colors",
+                  active
+                    ? "border-primary bg-primary/10 text-foreground"
+                    : "border-border text-muted-foreground hover:bg-muted/50",
+                )}
+              >
+                <span className="flex h-4 w-full gap-0.5">
+                  {ratio.widths.map((w, i) => (
+                    <span
+                      key={i}
+                      className={cn("rounded-[3px]", active ? "bg-primary/70" : "bg-muted-foreground/35")}
+                      style={{ flexGrow: w, flexBasis: 0 }}
+                    />
+                  ))}
+                </span>
+                <span className="text-[10px] font-medium tabular-nums">{ratio.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <FieldDescription>
+          {activeRatio
+            ? "Widths hold on desktop. On phones the columns stack, or keep these proportions in a row."
+            : "Custom widths. Pick a layout to reset them."}
+        </FieldDescription>
       </Field>
 
       <Field>
@@ -977,6 +1109,130 @@ function FooterBlockFields({
           onChange={(e) => onChange((b) => ({ ...b, address: e.target.value }) as FooterBlock)} />
       </Field>
     </>
+  );
+}
+
+const BADGE_SHAPES = [
+  { value: "999", label: "Pill" },
+  { value: "6", label: "Rounded" },
+  { value: "0", label: "Square" },
+];
+
+function BadgeBlockFields({
+  block, document, onChange,
+}: {
+  block: BadgeBlock;
+  document: EmailDocument;
+  onChange: (u: (b: EmailBlock) => EmailBlock) => void;
+}) {
+  const set = (patch: Partial<BadgeBlock>) => onChange((b) => ({ ...b, ...patch }) as BadgeBlock);
+  const shape = BADGE_SHAPES.some((s) => Number(s.value) === block.radius) ? String(block.radius) : "";
+  return (
+    <>
+      <Field>
+        <FieldLabel htmlFor="badge-text">Label</FieldLabel>
+        <Input id="badge-text" value={block.text} onChange={(e) => set({ text: e.target.value })} />
+        <FieldDescription>Sits above a headline. An empty badge is left out of the email.</FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel>Size</FieldLabel>
+        <OptionToggle
+          ariaLabel="Badge size"
+          value={block.size}
+          onChange={(v) => set({ size: v as BadgeSize })}
+          options={[
+            { value: "sm", label: "Small" },
+            { value: "md", label: "Medium" },
+            { value: "lg", label: "Large" },
+          ]}
+        />
+      </Field>
+      <Field>
+        <FieldLabel>Shape</FieldLabel>
+        <OptionToggle
+          ariaLabel="Badge shape"
+          value={shape}
+          onChange={(v) => set({ radius: Number(v) })}
+          options={BADGE_SHAPES}
+        />
+      </Field>
+      <Field>
+        <FieldLabel>Capitals</FieldLabel>
+        <OptionToggle
+          ariaLabel="Uppercase"
+          value={block.uppercase ? "on" : "off"}
+          onChange={(v) => set({ uppercase: v === "on" })}
+          options={[
+            { value: "on", label: "Uppercase" },
+            { value: "off", label: "As typed" },
+          ]}
+        />
+      </Field>
+      <ColorField
+        label="Pill colour"
+        value={block.pillColor}
+        fallback={document.settings.accentColor}
+        placeholder="Theme accent"
+        onChange={(pillColor) => set({ pillColor })}
+      />
+      <ColorField
+        label="Text colour"
+        value={block.pillTextColor}
+        fallback="#ffffff"
+        placeholder="White"
+        onChange={(pillTextColor) => set({ pillTextColor })}
+      />
+      <AlignmentField value={block.align} onChange={(align) => set({ align })} />
+    </>
+  );
+}
+
+/**
+ * A colour override: swatch + hex field + Clear. Unset (undefined) means the
+ * block follows the theme; `fallback` is what the swatch shows meanwhile.
+ */
+function ColorField({
+  label,
+  value,
+  fallback,
+  placeholder,
+  onChange,
+}: {
+  label: string;
+  value: string | undefined;
+  fallback: string;
+  placeholder: string;
+  onChange: (value: string | undefined) => void;
+}) {
+  return (
+    <Field>
+      <FieldLabel>{label}</FieldLabel>
+      <div className="flex items-center gap-2">
+        <div className="grid flex-1 grid-cols-[28px_1fr] items-center gap-2">
+          <input
+            type="color"
+            aria-label={label}
+            value={value ?? fallback}
+            onChange={(e) => onChange(e.target.value)}
+            className="h-7 w-7 cursor-pointer rounded border p-0.5"
+          />
+          <Input
+            value={value ?? ""}
+            placeholder={placeholder}
+            onChange={(e) => onChange(e.target.value || undefined)}
+            className="h-7 font-mono text-xs"
+          />
+        </div>
+        {value && (
+          <Button
+            variant="ghost" size="sm" className="h-7 shrink-0 px-2 text-xs"
+            onClick={() => onChange(undefined)}
+          >
+            Clear
+          </Button>
+        )}
+      </div>
+    </Field>
   );
 }
 

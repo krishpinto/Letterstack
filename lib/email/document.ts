@@ -1,4 +1,5 @@
 import type { SocialPlatform } from "./social";
+import type { ButtonIcon, ButtonShape, ButtonSize } from "./buttons";
 import type { HeadingLevel, TypeScale } from "./typography";
 
 export type EmailDocument = {
@@ -61,7 +62,8 @@ export type EmailBlock =
   | VideoBlock
   | SocialBlock
   | LogoBlock
-  | FooterBlock;
+  | FooterBlock
+  | BadgeBlock;
 
 export type BaseBlock<TType extends string> = {
   id: string;
@@ -74,6 +76,8 @@ export type BaseBlock<TType extends string> = {
 
 export type TextBlock = BaseBlock<"text"> & {
   eyebrow?: string;
+  /** "badge" draws the eyebrow as an accent pill; plain text when unset. */
+  eyebrowStyle?: "text" | "badge";
   heading: string;
   body: string;
   align: TextAlign;
@@ -115,6 +119,18 @@ export type ButtonBlock = BaseBlock<"button"> & {
   secondaryLabel?: string;
   secondaryHref?: string;
   secondaryVariant?: ButtonVariant;
+  // Per-block design (see ./buttons). All optional: a block with none of
+  // them renders with the theme's button tokens, as before.
+  /** Fill of the first button; its variant's theme colour when unset. */
+  buttonColor?: string;
+  buttonTextColor?: string;
+  /** Fill of the second button. */
+  secondaryButtonColor?: string;
+  secondaryButtonTextColor?: string;
+  shape?: ButtonShape;
+  size?: ButtonSize;
+  /** Trailing arrow or chevron after each label. */
+  icon?: ButtonIcon;
 };
 
 export type ButtonVariant = "primary" | "secondary";
@@ -216,6 +232,22 @@ export type FooterBlock = BaseBlock<"footer"> & {
   /** Legacy: old saved documents may carry this; the compiler now appends its
    * own unsubscribe section to every email instead of rendering this. */
   unsubscribeText?: string;
+};
+
+export type BadgeSize = "sm" | "md" | "lg";
+
+/** A pill label, usually above a headline ("New season", "Members only"). */
+export type BadgeBlock = BaseBlock<"badge"> & {
+  text: string;
+  align: TextAlign;
+  /** Pill fill; the theme accent when unset. */
+  pillColor?: string;
+  /** Label colour; white when unset. */
+  pillTextColor?: string;
+  /** px; 999 is a full pill. */
+  radius: number;
+  size: BadgeSize;
+  uppercase: boolean;
 };
 
 export type TextAlign = "left" | "center" | "right";
@@ -474,6 +506,16 @@ export function createBlock(type: EmailBlock["type"]): EmailBlock {
         companyName: "Your Organization",
         address: "123 Main St, City, State 12345",
       };
+    case "badge":
+      return {
+        id: createId(),
+        type: "badge",
+        text: "New this season",
+        align: "left",
+        radius: 999,
+        size: "md",
+        uppercase: true,
+      };
   }
 }
 
@@ -610,6 +652,41 @@ export function insertBlockAtIndex(
     ...document,
     blocks: [...document.blocks.slice(0, index), block, ...document.blocks.slice(index)],
   });
+}
+
+/** The column ratios the inspector offers. Widths are relative weights. */
+export const COLUMN_RATIOS: { label: string; widths: number[] }[] = [
+  { label: "1:1", widths: [1, 1] },
+  { label: "1:2", widths: [1, 2] },
+  { label: "2:1", widths: [2, 1] },
+  { label: "1:1:1", widths: [1, 1, 1] },
+  { label: "1:2:1", widths: [1, 2, 1] },
+  { label: "2:1:1", widths: [2, 1, 1] },
+  { label: "1:1:2", widths: [1, 1, 2] },
+  { label: "1:1:1:1", widths: [1, 1, 1, 1] },
+];
+
+/** The COLUMN_RATIOS label a block's widths match, or null for any other. */
+export function columnRatioLabel(block: ColumnsBlock): string | null {
+  const widths = block.columns.map((c) => c.width || 1);
+  const min = Math.min(...widths);
+  const normalized = widths.map((w) => Math.round((w / min) * 100) / 100);
+  const match = COLUMN_RATIOS.find(
+    (ratio) =>
+      ratio.widths.length === normalized.length &&
+      ratio.widths.every((w, i) => w === normalized[i]),
+  );
+  return match?.label ?? null;
+}
+
+/**
+ * Give a columns block these relative widths: cells are added (from the
+ * factory default) or removed from the end as needed, and existing cells keep
+ * their content.
+ */
+export function applyColumnRatio(block: ColumnsBlock, widths: number[]): ColumnsBlock {
+  const columns = widths.map((width, i) => ({ ...(block.columns[i] ?? createColumn()), width }));
+  return { ...block, columns };
 }
 
 /** Grow/shrink a columns block to `count` cells, preserving existing content. */
