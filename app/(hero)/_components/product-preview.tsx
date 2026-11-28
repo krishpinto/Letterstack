@@ -12,17 +12,24 @@ import { focusRing } from "./landing-ui";
 // The product, shown plainly: one large framed screen with a row of tabs
 // under it.
 //
-// It tours itself: every few seconds it moves to the next tab, and a thin
-// line on the active tab shows how long is left. The tour is polite about it:
-//   - it only runs while the box is on screen,
-//   - it pauses while the pointer or keyboard focus is inside the section,
-//   - it stops for good once someone picks a tab, and there is a pause button,
-//   - it never starts for people who ask their system for reduced motion.
+// It tours itself. Every 4 seconds it moves to the next tab. A thin line on
+// the active tab shows how long is left.
 //
-// The timer IS the progress line's CSS animation: when the animation ends,
-// React advances the tab. Pausing the tour is `animation-play-state: paused`,
-// so the line and the timer can never drift apart, and there is no interval
-// to clean up.
+// How the tour behaves:
+//   - It runs only while the box is on screen.
+//   - Hovering the box or the tabs does not pause it.
+//   - Clicking a tab shows that tab and restarts its line. The tour waits
+//     while the pointer stays on the tab row. When the pointer leaves, the
+//     chosen tab gets a full 4 seconds, then the tour moves on.
+//   - Keyboard use counts as a click. The tour waits while keyboard focus is
+//     in the tab row, and continues when focus leaves it.
+//   - The pause button stops the tour until it is pressed again.
+//   - It never starts for people who ask their system for reduced motion.
+//
+// The timer is the progress line's CSS animation. When the animation ends,
+// React moves to the next tab. To pause, we set `animation-play-state:
+// paused`. So the line and the timer cannot drift apart, and there is no
+// interval to clean up.
 //
 // Every screen is rendered and stacked, and only the active one is opaque.
 // That makes switching instant (no image to fetch at switch time) and lets
@@ -31,7 +38,7 @@ import { focusRing } from "./landing-ui";
 // Tabs follow the WAI-ARIA tabs pattern: arrow keys move between them, Home
 // and End jump to the ends, and only the active tab is in the tab order.
 
-const TOUR_SECONDS = 6;
+const TOUR_SECONDS = 4;
 
 type Screen = { key: string; label: string; src: string; alt: string; caption: string };
 
@@ -75,10 +82,16 @@ const SCREENS: Screen[] = [
 
 export function ProductPreview() {
   const [active, setActive] = useState(0);
-  // The tour runs until someone takes over (picks a tab or presses pause).
+  // False only after someone presses the pause button.
   const [touring, setTouring] = useState(true);
-  const [hovered, setHovered] = useState(false);
+  // Someone clicked a tab and the pointer is still on the tab row.
+  const [pointerHold, setPointerHold] = useState(false);
+  // Someone is using the keyboard in the tab row.
+  const [keyHold, setKeyHold] = useState(false);
+  // Bumped on every pick, so the line restarts even on the same tab.
+  const [restart, setRestart] = useState(0);
   const [onScreen, setOnScreen] = useState(false);
+  const pointerInList = useRef(false);
   const sectionRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -107,11 +120,11 @@ export function ProductPreview() {
     });
   }, [active]);
 
-  /** A person chose this tab: show it, optionally focus it, end the tour. */
+  /** A person chose this tab: show it, restart its line, optionally focus it. */
   const choose = (index: number, focus = false) => {
     const next = (index + SCREENS.length) % SCREENS.length;
-    setTouring(false);
     setActive(next);
+    setRestart((r) => r + 1);
     if (focus) tabRefs.current[next]?.focus();
   };
 
@@ -124,11 +137,15 @@ export function ProductPreview() {
     };
     if (e.key in moves) {
       e.preventDefault();
+      setKeyHold(true);
       choose(moves[e.key], true);
+    } else if (e.key === "Enter" || e.key === " ") {
+      // The button's own click event does the choosing.
+      setKeyHold(true);
     }
   };
 
-  const running = touring && onScreen && !hovered;
+  const running = touring && onScreen && !pointerHold && !keyHold;
 
   return (
     <Frame
@@ -152,16 +169,7 @@ export function ProductPreview() {
         ))}
       </div>
       <h2 className="sr-only">Product tour</h2>
-      <div
-        ref={sectionRef}
-        className="-mt-14 sm:-mt-24"
-        onPointerEnter={() => setHovered(true)}
-        onPointerLeave={() => setHovered(false)}
-        onFocus={() => setHovered(true)}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setHovered(false);
-        }}
-      >
+      <div ref={sectionRef} className="-mt-14 sm:-mt-24">
         {/* The box */}
         <div className="rounded-[22px] border border-neutral-200 bg-neutral-50 p-2 sm:p-3">
           <div
@@ -195,6 +203,21 @@ export function ProductPreview() {
           role="tablist"
           aria-label="Product screens"
           onKeyDown={onKeyDown}
+          onPointerEnter={() => {
+            pointerInList.current = true;
+          }}
+          onPointerLeave={() => {
+            pointerInList.current = false;
+            setPointerHold(false);
+          }}
+          // A mouse click also focuses the tab, but that focus is not
+          // :focus-visible, so only keyboard focus holds the tour here.
+          onFocus={(e) => {
+            if (e.target.matches(":focus-visible")) setKeyHold(true);
+          }}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) setKeyHold(false);
+          }}
           className="mt-3 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] sm:grid sm:grid-cols-5 sm:overflow-visible"
         >
           {SCREENS.map((screen, i) => (
@@ -209,7 +232,12 @@ export function ProductPreview() {
               aria-selected={i === active}
               aria-controls={`${id}-panel`}
               tabIndex={i === active ? 0 : -1}
-              onClick={() => choose(i)}
+              onClick={() => {
+                choose(i);
+                // On touch, pointerleave fires before click, so a tap does
+                // not hold the tour.
+                if (pointerInList.current) setPointerHold(true);
+              }}
               className={cn(
                 "relative h-10 shrink-0 overflow-hidden rounded-lg px-4 text-sm font-medium transition-colors sm:h-9",
                 focusRing,
@@ -223,6 +251,7 @@ export function ProductPreview() {
                   from zero each time the tab changes. */}
               {i === active && touring && (
                 <span
+                  key={restart}
                   aria-hidden="true"
                   className="ls-tour-line absolute inset-x-0 bottom-0 h-0.5 origin-left bg-[#6c5ed1]"
                   style={{
@@ -239,9 +268,9 @@ export function ProductPreview() {
         {/* min-h: captions wrap to two lines on phones; reserving both
             keeps the section the same height on every tab. */}
         <div className="mt-3 flex min-h-[2lh] items-start justify-center gap-2 text-sm sm:min-h-0 sm:items-center">
-          {/* Announce caption changes only when a person made them; reading
-              out every step of the automatic tour would be noise. */}
-          <p aria-live={touring ? "off" : "polite"} className="text-center text-sm text-neutral-500">
+          {/* Announce caption changes only while the tour is held or paused.
+              Reading out every step of the automatic tour would be noise. */}
+          <p aria-live={running ? "off" : "polite"} className="text-center text-sm text-neutral-500">
             {SCREENS[active].caption}
           </p>
           <button
