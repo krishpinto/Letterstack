@@ -15,10 +15,11 @@ const LABEL_MAX = 80;
 
 async function manager() {
   // Signed out is 401, before anything about the workspace.
-  if (!(await currentUserId())) {
+  const userId = await currentUserId();
+  if (!userId) {
     return { error: NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 }) };
   }
-  const organizationId = await currentOrganizationId();
+  const organizationId = await currentOrganizationId(userId);
   if (!organizationId) {
     return { error: NextResponse.json({ ok: false, error: "Organization required" }, { status: 428 }) };
   }

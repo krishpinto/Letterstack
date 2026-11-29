@@ -33,7 +33,7 @@ export async function GET() {
   const userId = await currentUserId();
   if (!userId) return unauthorized();
 
-  const organizationId = await currentOrganizationId();
+  const organizationId = await currentOrganizationId(userId);
   if (!organizationId) {
     return NextResponse.json({ ok: false, error: "Organization required" }, { status: 428 });
   }
@@ -56,7 +56,7 @@ export async function POST(request: Request) {
   const userId = await currentUserId();
   if (!userId) return unauthorized();
 
-  const organizationId = await currentOrganizationId();
+  const organizationId = await currentOrganizationId(userId);
   if (!organizationId) {
     return NextResponse.json({ ok: false, error: "Organization required" }, { status: 428 });
   }
@@ -112,7 +112,7 @@ export async function DELETE(request: Request) {
   const userId = await currentUserId();
   if (!userId) return unauthorized();
 
-  const organizationId = await currentOrganizationId();
+  const organizationId = await currentOrganizationId(userId);
   if (!organizationId) {
     return NextResponse.json({ ok: false, error: "Organization required" }, { status: 428 });
   }

@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 
 import { onOrganizationChanged } from "@/lib/dashboard-events";
-import { errorMessage, fetchJson } from "@/lib/fetch-json";
+import { errorMessage, fetchJson, fetchJsonShared } from "@/lib/fetch-json";
 import { paginationRange } from "@/lib/pagination";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { confirmDialog } from "@/components/app-dialogs";
@@ -207,7 +207,7 @@ export default function CampaignsPage() {
   const [organizationVersion, setOrganizationVersion] = useState(0);
   const campaignsState = useAsyncData(
     () =>
-      fetchJson<{ campaigns?: Campaign[] }>("/api/campaigns").then(
+      fetchJsonShared<{ campaigns?: Campaign[] }>("/api/campaigns").then(
         (data) => data.campaigns ?? [],
       ),
     [organizationVersion],

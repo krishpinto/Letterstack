@@ -35,7 +35,7 @@ import { paginationRange } from "@/lib/pagination";
 import { alertDialog, confirmDialog } from "@/components/app-dialogs";
 import { ErrorState, useAsyncData } from "@/components/data-state";
 import { toast } from "@/components/toast";
-import { errorMessage, fetchJson } from "@/lib/fetch-json";
+import { errorMessage, fetchJson, fetchJsonShared } from "@/lib/fetch-json";
 import { SelectionPill } from "@/components/selection-pill";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -179,7 +179,7 @@ async function loadAudience(): Promise<AudienceData> {
   const [recipientResponse, suppressionResponse, categoryResponse] = await Promise.all([
     fetchJson<{ recipients: Recipient[] }>("/api/audience"),
     fetchJson<{ suppressed: SuppressedEntry[] }>("/api/audience/suppression"),
-    fetchJson<CategoriesResponse>("/api/audience/categories"),
+    fetchJsonShared<CategoriesResponse>("/api/audience/categories"),
   ]);
 
   const reasons = new Map<string, string>();
