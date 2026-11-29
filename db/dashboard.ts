@@ -34,34 +34,35 @@ export async function dashboardStats(organizationId: string): Promise<DashboardS
   const week = new Date(now - 7 * DAY_MS);
   const twoWeeks = new Date(now - 14 * DAY_MS);
 
-  const [audienceRow] = await db
-    .select({
-      total: sql<number>`count(*)::int`,
-      new7: sql<number>`count(*) filter (where ${recipients.createdAt} >= ${week})::int`,
-      prev7: sql<number>`count(*) filter (where ${recipients.createdAt} >= ${twoWeeks} and ${recipients.createdAt} < ${week})::int`,
-    })
-    .from(recipients)
-    .where(eq(recipients.organizationId, organizationId));
-
-  const [campaignRow] = await db
-    .select({
-      total: sql<number>`count(*) filter (where ${campaigns.status} in ('sent', 'sending'))::int`,
-      new7: sql<number>`count(*) filter (where ${campaigns.status} in ('sent', 'sending') and ${campaigns.sentAt} >= ${week})::int`,
-      prev7: sql<number>`count(*) filter (where ${campaigns.status} in ('sent', 'sending') and ${campaigns.sentAt} >= ${twoWeeks} and ${campaigns.sentAt} < ${week})::int`,
-    })
-    .from(campaigns)
-    .where(eq(campaigns.organizationId, organizationId));
-
-  const [eventRow] = await db
-    .select({
-      delivered: sql<number>`count(*) filter (where email_events.type = 'Delivery')::int`,
-      delivered7: sql<number>`count(*) filter (where email_events.type = 'Delivery' and email_events.created_at >= ${week})::int`,
-      deliveredPrev7: sql<number>`count(*) filter (where email_events.type = 'Delivery' and email_events.created_at >= ${twoWeeks} and email_events.created_at < ${week})::int`,
-      opensUnique: sql<number>`count(distinct (email_events.campaign_id, email_events.email)) filter (where email_events.type = 'Open')::int`,
-    })
-    .from(emailEvents)
-    .innerJoin(campaigns, eq(emailEvents.campaignId, campaigns.id))
-    .where(eq(campaigns.organizationId, organizationId));
+  // Three independent reads: run them together, not one after another.
+  const [[audienceRow], [campaignRow], [eventRow]] = await Promise.all([
+    db
+      .select({
+        total: sql<number>`count(*)::int`,
+        new7: sql<number>`count(*) filter (where ${recipients.createdAt} >= ${week})::int`,
+        prev7: sql<number>`count(*) filter (where ${recipients.createdAt} >= ${twoWeeks} and ${recipients.createdAt} < ${week})::int`,
+      })
+      .from(recipients)
+      .where(eq(recipients.organizationId, organizationId)),
+    db
+      .select({
+        total: sql<number>`count(*) filter (where ${campaigns.status} in ('sent', 'sending'))::int`,
+        new7: sql<number>`count(*) filter (where ${campaigns.status} in ('sent', 'sending') and ${campaigns.sentAt} >= ${week})::int`,
+        prev7: sql<number>`count(*) filter (where ${campaigns.status} in ('sent', 'sending') and ${campaigns.sentAt} >= ${twoWeeks} and ${campaigns.sentAt} < ${week})::int`,
+      })
+      .from(campaigns)
+      .where(eq(campaigns.organizationId, organizationId)),
+    db
+      .select({
+        delivered: sql<number>`count(*) filter (where email_events.type = 'Delivery')::int`,
+        delivered7: sql<number>`count(*) filter (where email_events.type = 'Delivery' and email_events.created_at >= ${week})::int`,
+        deliveredPrev7: sql<number>`count(*) filter (where email_events.type = 'Delivery' and email_events.created_at >= ${twoWeeks} and email_events.created_at < ${week})::int`,
+        opensUnique: sql<number>`count(distinct (email_events.campaign_id, email_events.email)) filter (where email_events.type = 'Open')::int`,
+      })
+      .from(emailEvents)
+      .innerJoin(campaigns, eq(emailEvents.campaignId, campaigns.id))
+      .where(eq(campaigns.organizationId, organizationId)),
+  ]);
 
   const delivered = eventRow?.delivered ?? 0;
   const opensUnique = eventRow?.opensUnique ?? 0;
