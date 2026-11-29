@@ -86,8 +86,10 @@ describe.each(STARTERS.map((s) => [s.id, s] as const))("starter %s copy", (_id, 
 });
 
 describe("gallery", () => {
-  it("shows the new starters first", () => {
-    expect(PREBUILT_TEMPLATES.slice(0, STARTERS.length).map((t) => t.id)).toEqual(STARTERS.map((s) => s.id));
+  it("shows the new starters, one per brief, all in a kit look", () => {
+    expect(PREBUILT_TEMPLATES.map((t) => t.id)).toEqual(STARTERS.map((s) => s.id));
+    expect(PREBUILT_TEMPLATES).toHaveLength(8);
+    expect(new Set(STARTERS.map((s) => s.look))).toEqual(new Set(["classic", "bold"]));
   });
 
   it("builds fresh ids each time", () => {

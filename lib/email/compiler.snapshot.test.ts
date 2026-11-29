@@ -17,14 +17,14 @@ vi.hoisted(() => {
 
 import { compileEmailDocument } from "./compiler";
 import { initialEmailDocument, normalizeDocument } from "./document";
-import { PREBUILT_TEMPLATES, blankDocument } from "./templates";
+import { ALL_PREBUILT_TEMPLATES, blankDocument } from "./templates";
 import { SAVED_DOCUMENT_FIXTURES } from "./__fixtures__/saved-documents";
 import { SECTIONED_DOCUMENT_FIXTURES } from "./__fixtures__/sectioned-documents";
 
 const DIR = "./__snapshots__/compiled";
 
 const CASES = [
-  ...PREBUILT_TEMPLATES.map((t) => ({ id: `template-${t.id}`, build: t.build })),
+  ...ALL_PREBUILT_TEMPLATES.map((t) => ({ id: `template-${t.id}`, build: t.build })),
   { id: "template-blank", build: blankDocument },
   { id: "initial-document", build: () => structuredClone(initialEmailDocument) },
   ...SAVED_DOCUMENT_FIXTURES.map((f) => ({

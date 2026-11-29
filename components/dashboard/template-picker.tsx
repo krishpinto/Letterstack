@@ -17,6 +17,7 @@ import { CheckIcon, PlusIcon } from "lucide-react";
 import {
   PREBUILT_TEMPLATES,
   TEMPLATE_CATEGORIES,
+  findPrebuiltTemplate,
   type PrebuiltTemplate,
   type TemplateCategory,
 } from "@/lib/email/templates";
@@ -50,7 +51,7 @@ export function templateOptionName(
 ): string {
   if (id === BLANK_TEMPLATE_ID) return "Blank";
   return (
-    PREBUILT_TEMPLATES.find((template) => template.id === id)?.title ??
+    findPrebuiltTemplate(id)?.title ??
     savedTemplates.find((template) => template.id === id)?.name ??
     "Blank"
   );
