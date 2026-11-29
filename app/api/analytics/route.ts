@@ -24,7 +24,7 @@ export async function GET() {
   if (!userId) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
-  const organizationId = await currentOrganizationId();
+  const organizationId = await currentOrganizationId(userId);
   if (!organizationId) {
     return NextResponse.json({ ok: false, error: "Organization required" }, { status: 428 });
   }

@@ -16,8 +16,16 @@ export async function currentUserId(): Promise<string | null> {
   return session?.user?.id ?? null;
 }
 
-export async function currentOrganizationId(): Promise<string | null> {
-  const userId = await currentUserId();
+/**
+ * The caller's active organization id, or null. A route that already called
+ * currentUserId() passes that id in: each auth() call re-reads the user row
+ * (see the jwt callback in lib/auth.ts), and outside React rendering nothing
+ * dedupes that read, so calling auth() twice costs a second database query.
+ */
+export async function currentOrganizationId(
+  knownUserId?: string | null,
+): Promise<string | null> {
+  const userId = knownUserId === undefined ? await currentUserId() : knownUserId;
   if (!userId) return null;
 
   const cookieStore = await cookies();

@@ -44,7 +44,7 @@ async function requireOrganization(level: "member" | "manager" = "member") {
       error: NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 }),
     };
   }
-  const organizationId = await currentOrganizationId();
+  const organizationId = await currentOrganizationId(userId);
   if (!organizationId) {
     return {
       error: NextResponse.json(
