@@ -9,7 +9,7 @@ import { compileEmailDocument } from "@/lib/email/compiler";
 import { sanitizeEmailDocument } from "@/lib/email/sanitize";
 import { normalizeDocument } from "@/lib/email/document";
 import {
-  PREBUILT_TEMPLATES,
+  findPrebuiltTemplate,
   blankDocument,
   resolveTemplateVariables,
 } from "@/lib/email/templates";
@@ -113,7 +113,7 @@ export async function POST(request: Request) {
     // Build the starting design from the chosen template — prebuilt, one of
     // the org's own saved templates, or blank — and fill template placeholders
     // like {{organization}} so they never leak into a sent subject line.
-    const template = PREBUILT_TEMPLATES.find((t) => t.id === templateId);
+    const template = findPrebuiltTemplate(templateId);
     const UUID_RE =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     let doc = template ? template.build() : null;

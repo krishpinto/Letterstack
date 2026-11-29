@@ -39,7 +39,7 @@ import {
   type EmailBlock,
   type EmailDocument,
 } from "../lib/email/document";
-import { PREBUILT_TEMPLATES } from "../lib/email/templates";
+import { findPrebuiltTemplate } from "../lib/email/templates";
 
 export const DEMO_EMAIL = "demo@example.com";
 // Never a fixed password: this script is public, so a hard-coded one would be
@@ -364,7 +364,7 @@ function monthlyIssue(month: string, n: number, lead: Partial<IssueCopy> = {}): 
 
 /** Brand a prebuilt template (footer, sender, no placeholder logo) for the Council. */
 function brandPrebuilt(templateId: string, name: string, subject: string): EmailDocument {
-  const t = PREBUILT_TEMPLATES.find((p) => p.id === templateId);
+  const t = findPrebuiltTemplate(templateId);
   if (!t) throw new Error(`Prebuilt template not found: ${templateId}`);
   const doc = t.build();
   doc.name = name;

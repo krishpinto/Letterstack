@@ -70,7 +70,7 @@ import {
   upgradeDocument,
   type StoredEmailDocument,
 } from "@/lib/email/document";
-import { PREBUILT_TEMPLATES, blankDocument } from "@/lib/email/templates";
+import { PREBUILT_TEMPLATES, blankDocument, findPrebuiltTemplate } from "@/lib/email/templates";
 import {
   GMAIL_CLIP_BYTES,
   GMAIL_CLIP_MESSAGE,
@@ -629,7 +629,7 @@ export function CampaignDetail({
     try {
       // Build the replacement design from the chosen starting point.
       let doc: StoredEmailDocument | null = null;
-      const prebuilt = PREBUILT_TEMPLATES.find((t) => t.id === switchTemplateId);
+      const prebuilt = findPrebuiltTemplate(switchTemplateId);
       if (prebuilt) {
         doc = prebuilt.build();
       } else if (switchTemplateId === "blank") {
