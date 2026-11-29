@@ -14,6 +14,8 @@ import {
   SESv2Client,
 } from "@aws-sdk/client-sesv2";
 
+import { dnsZoneFor, relativeDnsHost } from "./dns-host";
+
 let client: SESv2Client | null = null;
 function ses(): SESv2Client {
   if (!client) client = new SESv2Client({ region: process.env.AWS_REGION });
@@ -35,7 +37,14 @@ export function mailFromDomain(domain: string): string {
 
 export type DomainDnsRecord = {
   type: "CNAME" | "MX" | "TXT";
+  /** Full name, e.g. "mail.example.com". Cloudflare and Route 53 take this. */
   host: string;
+  /**
+   * The same name relative to `zone`, e.g. "mail". What most registrars
+   * (GoDaddy, Namecheap, ...) want in their Host field, since they append the
+   * zone themselves. Display only: SES is configured with the full name.
+   */
+  relativeHost: string;
   /** Always a hostname or text value — never an IP address. */
   value: string;
   /** MX only. DNS panels ask for this as its own field. */
@@ -50,8 +59,9 @@ export function dnsRecordsForDomain(
   dkimTokens: string[],
 ): DomainDnsRecord[] {
   const region = process.env.AWS_REGION;
-  return [
-    ...dkimTokens.map((token, i): DomainDnsRecord => ({
+  const zone = dnsZoneFor(domain);
+  const records: Omit<DomainDnsRecord, "relativeHost">[] = [
+    ...dkimTokens.map((token, i): Omit<DomainDnsRecord, "relativeHost"> => ({
       type: "CNAME",
       host: `${token}._domainkey.${domain}`,
       value: `${token}.dkim.amazonses.com`,
@@ -74,10 +84,13 @@ export function dnsRecordsForDomain(
       group: "mailFrom",
     },
   ];
+  return records.map((r) => ({ ...r, relativeHost: relativeDnsHost(r.host, zone) }));
 }
 
 export type DomainIdentityStatus = {
   domain: string;
+  /** The DNS zone the customer edits; every relativeHost is relative to it. */
+  zone: string;
   dkimStatus: string;
   mailFromStatus: string;
   /** True only when SES will accept sends AND MAIL FROM is aligned. */
@@ -157,6 +170,7 @@ export async function getDomainIdentityStatus(
 
   return {
     domain,
+    zone: dnsZoneFor(domain),
     dkimStatus,
     mailFromStatus,
     readyToSend:

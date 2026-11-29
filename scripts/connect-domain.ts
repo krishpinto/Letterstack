@@ -15,6 +15,7 @@ config({ path: ".env.local" });
 
 import { ListEmailIdentitiesCommand, SESv2Client } from "@aws-sdk/client-sesv2";
 import type { DomainIdentityStatus } from "../lib/send/domain-identity";
+import { relativeDnsHost } from "../lib/send/dns-host";
 
 async function main() {
   if (!process.env.AWS_REGION || !process.env.SES_CONFIGURATION_SET) {
@@ -28,14 +29,16 @@ async function main() {
 
   function printRecords(status: DomainIdentityStatus) {
     console.log(
-      `\nDNS records for ${status.domain} — send these to the domain owner:\n`,
+      `\nDNS records for ${status.domain} — send these to the domain owner.\n` +
+        `Add them in the ${status.zone} zone. Host is relative to ${status.zone}.\n`,
     );
     for (const r of status.records) {
       console.log(`  [${r.purpose}]`);
-      console.log(`    Type:     ${r.type}`);
-      console.log(`    Host:     ${r.host}`);
-      console.log(`    Value:    ${r.value}`);
-      if (r.priority !== undefined) console.log(`    Priority: ${r.priority}`);
+      console.log(`    Type:      ${r.type}`);
+      console.log(`    Host:      ${r.relativeHost}`);
+      console.log(`    Full name: ${r.host}`);
+      console.log(`    Value:     ${r.value}`);
+      if (r.priority !== undefined) console.log(`    Priority:  ${r.priority}`);
       console.log("");
     }
     console.log(
@@ -44,11 +47,13 @@ async function main() {
         "  - Every Value is a hostname or text — never an IP address.",
         "  - Leave TTL on Auto/default. On Cloudflare, set records to \"DNS only\"",
         "    (grey cloud), not Proxied — proxying breaks verification.",
-        "  - Some DNS panels (GoDaddy, Namecheap) auto-append the domain to Host.",
-        `    If so, enter the Host WITHOUT the trailing ".${status.domain}" part.`,
+        "  - Most registrars (GoDaddy, Namecheap, Hostinger…) add the domain",
+        "    automatically, so enter only the Host. Pasting the Full name there",
+        `    creates "mail.${status.zone}.${status.zone}", which never verifies.`,
+        "    Cloudflare and Route 53 accept either.",
         "  - No existing records need to change; these are all additions.",
         "  - If the domain has no DMARC record yet, we recommend adding:",
-        `      TXT  _dmarc.${status.domain}  "v=DMARC1; p=none;"`,
+        `      TXT  Host ${relativeDnsHost(`_dmarc.${status.domain}`, status.zone)}  "v=DMARC1; p=none;"`,
         "",
         `Once added, run: npx tsx scripts/connect-domain.ts check ${status.domain}`,
       ].join("\n"),

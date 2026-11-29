@@ -63,6 +63,7 @@ describe("GET /api/domains", () => {
       if (domain === "slow.test") throw sesError("TimeoutError");
       return {
         domain,
+        zone: domain,
         dkimStatus: "SUCCESS",
         mailFromStatus: "SUCCESS",
         readyToSend: true,
