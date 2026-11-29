@@ -1,4 +1,4 @@
--- sections-1: saved sections.
+-- 0011 (was pending/sections-1): saved sections. Applied to production 2026-11-29.
 --
 -- Purpose: a workspace can save a section of an email (a hero, a footer, a
 -- notice) and insert a copy of it into any other email from the editor's

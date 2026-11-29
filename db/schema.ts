@@ -713,7 +713,7 @@ export const emailTemplates = pgTable("email_templates", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-// Sections saved for reuse, per workspace (db/migrations/pending/
+// Sections saved for reuse, per workspace
 // sections-1-saved-sections.sql). Inserting one into an email copies it with
 // fresh ids; editing the saved one later never changes emails already made.
 // No user column, the same as email_templates.
