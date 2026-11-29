@@ -94,6 +94,7 @@
     "unrs-resolver@1.12.2": true
   },
   "overrides": {
-    "jsdom": "26.1.0"
+    "jsdom": "26.1.0",
+    "effect": "3.22.5"
   }
 }
