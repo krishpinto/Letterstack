@@ -28,6 +28,7 @@ import {
   type DomainIdentityStatus,
 } from "@/lib/send/domain-identity";
 import { decideAddIdentity, isPlatformDomain } from "@/lib/send/domain-ownership";
+import { dnsZoneFor } from "@/lib/send/dns-host";
 import { baseSendingDomain } from "@/lib/send/sender-identity";
 
 export const runtime = "nodejs";
@@ -75,6 +76,7 @@ type IdentityState = "found" | "missing" | "unavailable";
 function domainEntry(status: DomainIdentityStatus, identity: IdentityState = "found") {
   return {
     domain: status.domain,
+    zone: status.zone,
     identity,
     dkimStatus: status.dkimStatus,
     mailFromStatus: status.mailFromStatus,
@@ -87,6 +89,7 @@ function unknownStatus(domain: string, identity: Exclude<IdentityState, "found">
   return domainEntry(
     {
       domain,
+      zone: dnsZoneFor(domain),
       dkimStatus: identity === "missing" ? "NOT_FOUND" : "UNKNOWN",
       mailFromStatus: identity === "missing" ? "NOT_FOUND" : "UNKNOWN",
       readyToSend: false,
