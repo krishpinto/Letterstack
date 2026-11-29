@@ -4,8 +4,10 @@ import {
   Cursor01Icon,
   ExpandParagraphIcon,
   Image01Icon,
+  LeftToRightListNumberIcon,
   LayoutTwoColumnIcon,
   News01Icon,
+  Progress02Icon,
   Share01Icon,
   StarIcon,
   Tag01Icon,
@@ -37,6 +39,8 @@ export const BLOCK_LABELS: Record<EmailBlock["type"], string> = {
   logo:        "Logo",
   footer:      "Footer",
   badge:       "Badge",
+  progress:    "Progress bar",
+  agenda:      "Agenda",
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -58,6 +62,8 @@ export const BASE_BLOCKS: BlockEntry[] = [
   { type: "video",     label: "Video",     icon: Video01Icon },
   { type: "social",    label: "Social",    icon: Share01Icon },
   { type: "logo",      label: "Logo",      icon: StarIcon },
+  { type: "agenda",    label: "Agenda",    icon: LeftToRightListNumberIcon },
+  { type: "progress",  label: "Progress",  icon: Progress02Icon },
   { type: "rawHtml",   label: "Code",      icon: CodeIcon },
   { type: "footer",    label: "Footer",    icon: Add01Icon },
 ];

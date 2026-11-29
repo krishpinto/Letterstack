@@ -1,4 +1,4 @@
-import type { SocialLink } from "./document";
+import type { SocialIconStyle, SocialLink } from "./document";
 
 /**
  * The social platforms a social block can link to.
@@ -111,10 +111,22 @@ export function socialPlatform(id: string): SocialPlatformSpec {
  * — a recipient's client has no origin to resolve a relative path against.
  * A custom link's own image is already absolute, so it ignores the base.
  */
-export function socialIconSrc(link: SocialLink, base = ""): string {
+export function socialIconSrc(link: SocialLink, base = "", style: SocialIconStyle = "brand"): string {
   if (link.platform === "custom" && link.iconSrc) return link.iconSrc;
-  return `${base}/social/${socialPlatform(link.platform).id}.png`;
+  const folder = style === "brand" ? "" : `${style}/`;
+  return `${base}/social/${folder}${socialPlatform(link.platform).id}.png`;
 }
+
+/** Display size in px: coloured tiles 32, the white-disc dark set 28, bare white glyphs 24. */
+export function socialIconSize(style: SocialIconStyle | undefined): number {
+  return style === "dark" ? 28 : style === "light" ? 24 : 32;
+}
+
+/** Glyph colour of the monochrome sets. */
+export const SOCIAL_MONO_COLORS: Record<Exclude<SocialIconStyle, "brand">, string> = {
+  dark: "#2b2826",
+  light: "#ffffff",
+};
 
 /** Alt text and hover title: the custom label if there is one, else the
  *  platform's own name. */

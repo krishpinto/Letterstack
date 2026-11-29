@@ -3,10 +3,10 @@ import { compileEmailDocument } from "./compiler";
 import { normalizeDocument } from "./document";
 import { sanitizeEmailDocument } from "./sanitize";
 import { GMAIL_CLIP_BYTES } from "./size";
-import { PREBUILT_TEMPLATES, blankDocument } from "./templates";
+import { ALL_PREBUILT_TEMPLATES, blankDocument } from "./templates";
 
 const STARTERS = [
-  ...PREBUILT_TEMPLATES.map((t) => [t.id, t.build] as const),
+  ...ALL_PREBUILT_TEMPLATES.map((t) => [t.id, t.build] as const),
   ["blank", blankDocument] as const,
 ];
 

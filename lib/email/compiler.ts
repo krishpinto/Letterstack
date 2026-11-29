@@ -1,5 +1,6 @@
 import type {
   ArticleCardBlock,
+  AgendaBlock,
   BadgeBlock,
   BadgeSize,
   ButtonBlock,
@@ -13,6 +14,7 @@ import type {
   HeadingBlock,
   LogoBlock,
   ParagraphBlock,
+  ProgressBlock,
   RawHtmlBlock,
   SocialBlock,
   TextBlock,
@@ -27,11 +29,12 @@ import {
   resolveButtonDesign,
   type ButtonDesign,
 } from "./buttons";
+import { contrast, mix } from "./kit/palette";
 import { googleFontsHref } from "./fonts";
 import { htmlToText, linkText } from "./plain-text";
 import { normalizeImageUrl, normalizeLinkUrl, sanitizeEmailDocument } from "./sanitize";
 import { getEmailContainerShadow } from "./shadow";
-import { socialIconSrc, socialLabel } from "./social";
+import { socialIconSize, socialIconSrc, socialLabel } from "./social";
 import {
   CLASSIC_TYPE_SCALE,
   HEADING_LEVEL_ROLE,
@@ -60,6 +63,13 @@ type RenderDoc = EmailDocumentV1 & {
   roleClasses?: boolean;
   /** Raw HTML blocks set aside while whitespace is collapsed (section layout). */
   rawHtml?: string[];
+  /**
+   * Section layout only: the colour links in rich text take. The classic
+   * frame leaves links to the mail client, as it always has.
+   */
+  richLinkColor?: string;
+  /** Section layout only: a row of two buttons stacks, full width, on phones. */
+  stackButtons?: boolean;
 };
 
 export function compileEmailDocument(input: StoredEmailDocument): CompiledEmail {
@@ -179,6 +189,12 @@ function renderSectionLayout(document: EmailDocument, fontsHref: string | null):
   const unsubscribeInCard = last.layout === "inset" && last.mobile.visibility === "all";
   const unsubscribe = renderUnsubscribe(flat);
 
+  if (document.sections.some((section) => section.blocks.some(isButtonPair))) {
+    addRule(rules, ".ls-btable { width:100% !important; }");
+    addRule(rules, ".ls-bcell a { display:block !important; }");
+    addRule(rules, ".ls-bgap { display:block !important; width:auto !important; height:8px !important; }");
+  }
+
   const rows = document.sections.map((section) => {
     const classes = sectionClasses(section, document, rules);
     const inner = renderSectionBlocks(section, flat, { roleClasses, rawHtml });
@@ -235,10 +251,26 @@ function renderSectionBlocks(
     frameWidth: sectionFrameWidth(section, flat.settings.maxWidth),
     roleClasses: opts.roleClasses,
     rawHtml: opts.rawHtml,
+    richLinkColor: readableLinkColor(section, flat.settings),
+    stackButtons: true,
   };
   const blocks = section.blocks.map((block) => renderBlock(block, ctx)).join("");
   return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;">${blocks}
 </table>`;
+}
+
+/**
+ * The theme's link colour, unless it would be hard to see on the section's
+ * background (a brand link on a dark band): then the section's text colour.
+ */
+function readableLinkColor(section: EmailSection, s: EmailDocumentV1["settings"]): string {
+  const background =
+    section.backgroundColor ?? (section.layout === "inset" ? s.contentColor : s.backgroundColor);
+  const hex = /^#[0-9a-f]{6}$/i;
+  if (hex.test(s.linkColor) && hex.test(background) && contrast(s.linkColor, background) < 3) {
+    return section.textColor ?? s.textColor;
+  }
+  return s.linkColor;
 }
 
 /** Width inside a section's own side padding. Outlook image widths use it. */
@@ -293,6 +325,11 @@ function sectionClasses(
     }
   }
   return classes;
+}
+
+/** Two buttons side by side: the pair that stacks on phones. */
+function isButtonPair(block: EmailBlock): boolean {
+  return block.type === "button" && !block.fullWidth && Boolean(block.secondaryLabel);
 }
 
 function addRule(rules: string[], rule: string) {
@@ -665,6 +702,10 @@ const BLOCK_STYLE_FIELDS = [
   "cardBackground",
   "cardBorderColor",
   "linkColor",
+  "barColor",
+  "trackColor",
+  "labelColor",
+  "lineColor",
 ] as const;
 
 /**
@@ -791,7 +832,91 @@ function renderBlockInner(block: EmailBlock, document: RenderDoc): string {
       return renderFooterBlock(block, document);
     case "badge":
       return renderBadgeBlock(block, document);
+    case "progress":
+      return renderProgressBlock(block, document);
+    case "agenda":
+      return renderAgendaBlock(block, document);
   }
+}
+
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/** `color` washed towards `toward`, or `fallback` when either is not a plain hex. */
+function wash(color: string, toward: string, amount: number, fallback: string): string {
+  return HEX.test(color) && HEX.test(toward) ? mix(color, toward, amount) : fallback;
+}
+
+/**
+ * The amount raised, the goal, and a bar. The bar is a one-row table whose
+ * first cell is filled to the percentage, which every client draws (no
+ * background images, no divs with widths). Outlook draws the ends square.
+ */
+function renderProgressBlock(block: ProgressBlock, document: RenderDoc) {
+  const s = document.settings;
+  const p = s.padding;
+  const text = block.textColor ?? s.textColor;
+  const pct = Math.round(Math.max(0, Math.min(100, block.percent)));
+  const bar = block.barColor ?? s.buttonBackgroundColor;
+  const track = block.trackColor ?? wash(bar, "#ffffff", 0.8, "#e6e6e6");
+  const radius = block.rounded ? 999 : 0;
+  const amountType = textType(document, "h1", "font-size:32px;line-height:1.15;font-weight:800;");
+  const rest = pct < 100 ? `<td width="${100 - pct}%" style="width:${100 - pct}%;font-size:1px;line-height:1px;">&nbsp;</td>` : "";
+  const fill = pct > 0
+    ? `<td width="${pct}%" bgcolor="${bar}" style="width:${pct}%;height:14px;background:${bar};border-radius:${radius}px;font-size:1px;line-height:1px;">&nbsp;</td>`
+    : `<td height="14" style="height:14px;font-size:1px;line-height:1px;">&nbsp;</td>`;
+  const note = block.note.trim()
+    ? ` &middot; ${escapeHtml(block.note)}`
+    : "";
+  return `
+            <tr>
+              <td style="padding:8px ${p}px 20px ${p}px;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                  <tr>
+                    <td valign="bottom" style="color:${text};font-family:${headingFont(document)};${amountType}letter-spacing:0;">${escapeHtml(block.raised)}</td>
+                    <td valign="bottom" align="right" style="color:${text};font-family:${s.fontFamily};font-size:15px;line-height:1.4;">raised of <strong>${escapeHtml(block.goal)}</strong></td>
+                  </tr>
+                </table>
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="${track}" style="width:100%;margin-top:12px;background:${track};border-radius:${radius}px;">
+                  <tr>${fill}${rest}</tr>
+                </table>
+                <p style="margin:10px 0 0 0;color:${text};font-family:${s.fontFamily};font-size:15px;line-height:1.5;"><strong>${pct}%</strong>${note}</p>
+              </td>
+            </tr>`;
+}
+
+/**
+ * Rows split by hairlines: a narrow label column (a time or a number) and
+ * the item with an optional detail line. The label column keeps its width
+ * on phones, so the list reads the same everywhere.
+ */
+function renderAgendaBlock(block: AgendaBlock, document: RenderDoc) {
+  const s = document.settings;
+  const p = s.padding;
+  const items = block.items.filter((item) => item.title.trim() || item.label.trim());
+  if (!items.length) return "";
+  const text = block.textColor ?? s.textColor;
+  const label = block.labelColor ?? s.accentColor;
+  const line = block.lineColor ?? wash(text, s.contentColor, 0.84, "#e5e5e5");
+  const ff = s.fontFamily;
+  const hasLabels = items.some((item) => item.label.trim());
+  const rows = items
+    .map((item, i) => {
+      const edge = `border-top:1px solid ${line};${i === items.length - 1 ? `border-bottom:1px solid ${line};` : ""}`;
+      const labelCell = hasLabels
+        ? `<td width="76" valign="top" style="width:76px;padding:14px 12px 14px 0;${edge}color:${label};font-family:${ff};font-size:15px;line-height:1.5;font-weight:700;">${escapeHtml(item.label)}</td>`
+        : "";
+      const detail = item.detail.trim()
+        ? `<br><span style="font-size:15px;opacity:0.8;">${escapeHtml(item.detail)}</span>`
+        : "";
+      return `<tr>${labelCell}<td valign="top" style="padding:14px 0;${edge}color:${text};font-family:${ff};font-size:16px;line-height:1.5;"><strong>${escapeHtml(item.title)}</strong>${detail}</td></tr>`;
+    })
+    .join("");
+  return `
+            <tr>
+              <td style="padding:4px ${p}px 24px ${p}px;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;">${rows}</table>
+              </td>
+            </tr>`;
 }
 
 const BADGE_SIZES: Record<BadgeSize, { font: number; py: number; px: number }> = {
@@ -863,7 +988,7 @@ function renderTextBlock(block: TextBlock, document: RenderDoc) {
 
   const headingHtml = stripOuterP(block.heading);
   const bodyType = textType(document, "body", "font-size:16px;line-height:1.65;");
-  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily);
+  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily, document.richLinkColor);
   const headingType = textType(
     document,
     "h1",
@@ -929,7 +1054,7 @@ function renderParagraphBlock(block: ParagraphBlock, document: RenderDoc) {
   const ff = document.settings.fontFamily;
   const p = document.settings.padding;
   const bodyType = textType(document, "body", "font-size:16px;line-height:1.65;");
-  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily);
+  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily, document.richLinkColor);
   return `
             <tr>
               <td align="${block.align}" style="padding:8px ${p}px 16px ${p}px;">
@@ -977,10 +1102,13 @@ function renderSocialBlock(block: SocialBlock, document: RenderDoc) {
     .filter((link) => link.url)
     .map((link) => {
       const label = escapeAttribute(socialLabel(link));
-      const src = escapeAttribute(socialIconSrc(link, SOCIAL_ASSET_BASE));
+      const src = escapeAttribute(socialIconSrc(link, SOCIAL_ASSET_BASE, block.iconStyle));
       // width/height as attributes as well as CSS: Outlook sizes from the
       // attributes and ignores the style. border:0 kills its blue link ring.
-      return `<a${hrefAttr(link.url)} title="${label}" style="display:inline-block;margin:0 4px;text-decoration:none;"><img src="${src}" alt="${label}" width="32" height="32" style="display:block;width:32px;height:32px;border:0;outline:none;text-decoration:none;" /></a>`;
+      // Bare glyphs (dark, light) are smaller and sit further apart.
+      const size = socialIconSize(block.iconStyle);
+      const margin = size === 32 ? 4 : 6;
+      return `<a${hrefAttr(link.url)} title="${label}" style="display:inline-block;margin:0 ${margin}px;text-decoration:none;"><img src="${src}" alt="${label}" width="${size}" height="${size}" style="display:block;width:${size}px;height:${size}px;border:0;outline:none;text-decoration:none;" /></a>`;
     })
     .join("");
   return `
@@ -1091,10 +1219,15 @@ function renderColumnsBlock(block: ColumnsBlock, document: RenderDoc): string {
           ? `<img src="${escapeAttribute(column.imageSrc)}" alt="${escapeAttribute(column.imageAlt)}" width="${imageWidth}" style="display:block;width:100%;height:auto;border:0;border-radius:${Math.max(4, block.borderRadius)}px;margin:0 0 14px 0;">`
           : `<div style="height:132px;border-radius:${Math.max(4, block.borderRadius)}px;background:#e8e8e8;color:#888;font-family:${ff};font-size:18px;font-weight:700;line-height:132px;text-align:center;margin:0 0 14px 0;">Image</div>`
         : "";
+      // The small label keeps its exact declarations, so older emails compile unchanged.
+      const eyebrowType =
+        block.eyebrowSize === "label"
+          ? "font-size:13px;font-weight:700;letter-spacing:1px;"
+          : "font-size:11px;font-weight:700;letter-spacing:0;";
       const eyebrow = column.eyebrow
-        ? `<p style="margin:0 0 6px 0;color:${document.settings.accentColor};font-family:${ff};font-size:11px;font-weight:700;letter-spacing:0;text-transform:uppercase;">${escapeHtml(column.eyebrow)}</p>`
+        ? `<p style="margin:0 0 6px 0;color:${document.settings.accentColor};font-family:${ff};${eyebrowType}text-transform:uppercase;">${escapeHtml(column.eyebrow)}</p>`
         : "";
-      const bodyHtml = styleBodyHtml(column.body, textColor, ff, columnBodyType, document.settings.typeScale, document.settings.headingFontFamily);
+      const bodyHtml = styleBodyHtml(column.body, textColor, ff, columnBodyType, document.settings.typeScale, document.settings.headingFontFamily, document.richLinkColor);
       const cta =
         column.showCta && (column.linkLabel || column.linkUrl)
           ? `<a${hrefAttr(column.linkUrl)} style="color:${document.settings.linkColor};font-family:${ff};font-size:13px;font-weight:700;text-decoration:none;">${escapeHtml(column.linkLabel || "Learn more")} →</a>`
@@ -1155,7 +1288,7 @@ function renderArticleCardBlock(
   const ff = document.settings.fontFamily;
   const headlineType = textType(document, "h3", "font-size:18px;line-height:1.3;font-weight:800;");
   const bodyType = textType(document, "small", "font-size:14px;line-height:1.6;");
-  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily);
+  const bodyHtml = styleBodyHtml(block.body, textColor, ff, bodyType, document.settings.typeScale, document.settings.headingFontFamily, document.richLinkColor);
   const showCta = block.showCta ?? Boolean(block.linkUrl);
   const ctaStyle = block.ctaStyle ?? "link";
   const cta =
@@ -1281,6 +1414,17 @@ function blockToText(block: EmailBlock): string[] {
       return [block.src && block.href ? linkText(block.alt, block.href) : ""];
     case "badge":
       return [block.text];
+    case "progress": {
+      const pct = Math.round(Math.max(0, Math.min(100, block.percent)));
+      return [[`${block.raised} raised of ${block.goal} (${pct}%)`, block.note].filter((l) => l.trim()).join("\n")];
+    }
+    case "agenda":
+      return [
+        block.items
+          .filter((item) => item.title.trim() || item.label.trim())
+          .map((item) => [item.label, item.title].filter((l) => l.trim()).join("  ") + (item.detail.trim() ? ` (${item.detail})` : ""))
+          .join("\n"),
+      ];
     case "footer":
       // The compiler already appends a guaranteed unsubscribe section to every
       // email, so the footer block carries only the identity lines.
@@ -1333,6 +1477,7 @@ function styleBodyHtml(
   type: string,
   scale?: TypeScale,
   headingFontFamily?: string,
+  linkColor?: string,
 ): string {
   const base = `color:${color};font-family:${fontFamily};${type}`;
   // Only written when the theme has its own heading font, so documents
@@ -1385,6 +1530,9 @@ function styleBodyHtml(
     .replace(
       /<li(\s[^>]*)?>(?!<\/li>)/g,
       (_, a = "") => mergeStyle("li", `margin:0 0 4px 0;${base}`, a)
+    )
+    .replace(/<a(\s[^>]*)?>/g, (match, a = "") =>
+      linkColor ? mergeStyle("a", `color:${linkColor};`, a) : match
     );
 }
 
@@ -1521,16 +1669,20 @@ function renderButtonBlock(block: ButtonBlock, document: RenderDoc) {
 
   // Stretched buttons fill the content width, one per row, 8px apart; the
   // others sit side by side, 8px apart — the same spacing as the canvas.
+  // In the section layout a pair of buttons stacks on phones, each one full
+  // width, instead of squeezing two labels onto one line.
+  const stack = document.stackButtons && !full && cells.length > 1;
+  const rowCells = stack ? cells.map((cell) => cell.replace(/^<td /, '<td class="ls-col ls-bcell" ')) : cells;
   const rows = full
     ? cells
         .map((cell) => `<tr>${cell}</tr>`)
         .join(`<tr><td height="8" style="height:8px;font-size:1px;line-height:1px;">&nbsp;</td></tr>`)
-    : `<tr>${cells.join(`<td width="8" style="width:8px;font-size:1px;line-height:1px;">&nbsp;</td>`)}</tr>`;
+    : `<tr>${rowCells.join(`<td${stack ? ' class="ls-bgap"' : ""} width="8" style="width:8px;font-size:1px;line-height:1px;">&nbsp;</td>`)}</tr>`;
 
   return `
             <tr>
               <td align="${full ? "center" : block.align}" style="padding:4px ${p}px 20px ${p}px;">
-                <table role="presentation" cellspacing="0" cellpadding="0" border="0"${full ? ' width="100%"' : ` align="${block.align}"`} style="border-collapse:separate;${full ? "width:100%;" : ""}">
+                <table${stack ? ' class="ls-btable"' : ""} role="presentation" cellspacing="0" cellpadding="0" border="0"${full ? ' width="100%"' : ` align="${block.align}"`} style="border-collapse:separate;${full ? "width:100%;" : ""}">
                   ${rows}
                 </table>
               </td>

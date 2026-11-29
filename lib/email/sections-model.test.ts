@@ -31,13 +31,13 @@ import {
   type EmailSection,
 } from "./document";
 import { sanitizeEmailDocument, sanitizeSection } from "./sanitize";
-import { PREBUILT_TEMPLATES, blankDocument } from "./templates";
+import { LEGACY_TEMPLATES, blankDocument } from "./templates";
 import { SAVED_DOCUMENT_FIXTURES } from "./__fixtures__/saved-documents";
 
-/** Every v1 document the tests have: saved-document fixtures and all templates. */
+/** Every v1 document the tests have: saved-document fixtures and the v1 (legacy) templates. */
 const V1_CASES: { id: string; v1: () => EmailDocumentV1 }[] = [
   ...SAVED_DOCUMENT_FIXTURES.map((f) => ({ id: f.id, v1: () => structuredClone(f.document) })),
-  ...[...PREBUILT_TEMPLATES.map((t) => ({ id: t.id, build: t.build })), { id: "blank", build: blankDocument }].map(
+  ...[...LEGACY_TEMPLATES.map((t) => ({ id: t.id, build: t.build })), { id: "blank", build: blankDocument }].map(
     (t) => ({ id: `template-${t.id}`, v1: () => flattenToV1(t.build()) }),
   ),
 ];

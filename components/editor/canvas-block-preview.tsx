@@ -28,12 +28,44 @@ import {
 } from "@/lib/email/buttons";
 import { htmlToText } from "@/lib/email/plain-text";
 import { safeColor, safeFontFamily } from "@/lib/email/sanitize";
-import { socialIconSrc, socialLabel } from "@/lib/email/social";
+import { socialIconSize, socialIconSrc, socialLabel } from "@/lib/email/social";
+import { mix } from "@/lib/email/kit/palette";
 import {
   headingTypeStyle,
   type TypeRole,
   type TypeScale,
 } from "@/lib/email/typography";
+
+/**
+ * H2 and H3 inside a rich-text field, sized as the compiler sizes them
+ * (styleBodyHtml): the theme scale's H2 and H3 in the heading font, or the
+ * classic 20px and 16px. Set as variables so one class list serves every
+ * theme.
+ */
+const RICH_HEADINGS = cn(
+  "[&_h2]:[font-size:var(--ls-rt-h2-size)]! [&_h2]:[font-weight:var(--ls-rt-h2-weight)]! [&_h2]:[line-height:var(--ls-rt-h2-lh)]! [&_h2]:[letter-spacing:var(--ls-rt-h2-ls)]! [&_h2]:[font-family:var(--ls-rt-hf)]! [&_h2]:mb-2.5!",
+  "[&_h3]:[font-size:var(--ls-rt-h3-size)]! [&_h3]:[font-weight:var(--ls-rt-h3-weight)]! [&_h3]:[line-height:var(--ls-rt-h3-lh)]! [&_h3]:[letter-spacing:var(--ls-rt-h3-ls)]! [&_h3]:[font-family:var(--ls-rt-hf)]! [&_h3]:mb-2!",
+  "[&_p]:mb-2 [&_p:last-child]:mb-0",
+);
+
+function richHeadingVars(s: EmailDocument["settings"]): React.CSSProperties {
+  const h2 = s.typeScale?.h2 ?? { size: 20, weight: 800, lineHeight: 1.2, letterSpacing: 0 };
+  const h3 = s.typeScale?.h3 ?? { size: 16, weight: 700, lineHeight: 1.3, letterSpacing: 0 };
+  return {
+    "--ls-rt-h2-size": `${h2.size}px`,
+    "--ls-rt-h2-weight": h2.weight,
+    "--ls-rt-h2-lh": h2.lineHeight,
+    "--ls-rt-h2-ls": `${h2.letterSpacing}px`,
+    "--ls-rt-h3-size": `${h3.size}px`,
+    "--ls-rt-h3-weight": h3.weight,
+    "--ls-rt-h3-lh": h3.lineHeight,
+    "--ls-rt-h3-ls": `${h3.letterSpacing}px`,
+    "--ls-rt-hf": s.headingFontFamily ?? s.fontFamily,
+  } as React.CSSProperties;
+}
+
+/** A plain #rrggbb colour, the only kind mix() can wash. */
+const HEX = /^#[0-9a-f]{6}$/i;
 
 /**
  * Canvas type for one role: the document's type scale when it has one,
@@ -364,12 +396,13 @@ export function CanvasBlockPreview({
               editable
               defaultTextType="p"
               defaultFontSize={s.typeScale ? `${s.typeScale.body.size}px` : DEFAULT_FONT_SIZE_BY_TEXT_TYPE.p}
-              style={{ color: textColor, ...scaleStyle(s.typeScale, "body", { fontSize: 15, lineHeight: 1.65 }) }}
+              className={RICH_HEADINGS}
+              style={{ color: textColor, ...scaleStyle(s.typeScale, "body", { fontSize: 15, lineHeight: 1.65 }), ...richHeadingVars(s) }}
             />
           ) : (
             <div
-              className="text-[15px] leading-relaxed"
-              style={{ color: textColor, ...scaleStyle(s.typeScale, "body", {}) }}
+              className={cn("text-[15px] leading-relaxed", RICH_HEADINGS)}
+              style={{ color: textColor, ...scaleStyle(s.typeScale, "body", {}), ...richHeadingVars(s) }}
               dangerouslySetInnerHTML={previewHtml(block.body)}
             />
           )}
@@ -620,7 +653,13 @@ export function CanvasBlockPreview({
                   )
                 ) : null}
                 {column.eyebrow ? (
-                  <p className="mb-1 text-[11px] font-bold uppercase tracking-wider" style={{ color: s.accentColor }}>
+                  <p
+                    className={cn(
+                      "mb-1 font-bold uppercase",
+                      block.eyebrowSize === "label" ? "text-[13px] tracking-[1px]" : "text-[11px] tracking-wider",
+                    )}
+                    style={{ color: s.accentColor }}
+                  >
                     {column.eyebrow}
                   </p>
                 ) : null}
@@ -767,11 +806,14 @@ export function CanvasBlockPreview({
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 key={link.id}
-                src={socialIconSrc(link)}
+                src={socialIconSrc(link, "", block.iconStyle)}
                 alt={socialLabel(link)}
                 title={socialLabel(link)}
+                width={socialIconSize(block.iconStyle)}
+                height={socialIconSize(block.iconStyle)}
                 className={cn(
-                  "h-8 w-8 rounded-full object-cover",
+                  "rounded-full object-cover",
+                  { 32: "h-8 w-8", 28: "mx-0.5 h-7 w-7", 24: "mx-1 h-6 w-6" }[socialIconSize(block.iconStyle)],
                   !link.url.trim() && "opacity-40",
                 )}
               />
@@ -841,6 +883,75 @@ export function CanvasBlockPreview({
         <div className="flex items-center gap-2 px-4 py-3 text-xs text-muted-foreground">
           <HugeiconsIcon icon={CodeIcon} strokeWidth={1.75} className="size-4" />
           {block.label || "Raw HTML block"}
+        </div>
+      );
+    }
+
+    // Progress and agenda are edited in the inspector; the canvas draws them
+    // the way the compiler does (renderProgressBlock / renderAgendaBlock).
+    case "progress": {
+      const pct = Math.round(Math.max(0, Math.min(100, block.percent)));
+      const bar = block.barColor ?? s.buttonBackgroundColor;
+      const track = block.trackColor ?? (HEX.test(bar) ? mix(bar, "#ffffff", 0.8) : "#e6e6e6");
+      const radius = block.rounded ? 999 : 0;
+      return (
+        <div style={{ padding: `8px ${s.padding}px 20px`, color: textColor, fontFamily: s.fontFamily }}>
+          <div className="flex items-end justify-between gap-3">
+            <span
+              style={{
+                fontFamily: s.headingFontFamily ?? s.fontFamily,
+                ...scaleStyle(s.typeScale, "h1", { fontSize: 32, lineHeight: 1.15, fontWeight: 800 }),
+                letterSpacing: 0,
+              }}
+            >
+              {block.raised}
+            </span>
+            <span className="text-[15px]">
+              raised of <strong>{block.goal}</strong>
+            </span>
+          </div>
+          <div className="mt-3 h-3.5 overflow-hidden" style={{ background: track, borderRadius: radius }}>
+            <div className="h-full" style={{ width: `${pct}%`, background: bar, borderRadius: radius }} />
+          </div>
+          <p className="mt-2.5 text-[15px] leading-normal">
+            <strong>{pct}%</strong>
+            {block.note.trim() ? ` · ${block.note}` : ""}
+          </p>
+        </div>
+      );
+    }
+
+    case "agenda": {
+      const items = block.items.filter((item) => item.title.trim() || item.label.trim());
+      const label = block.labelColor ?? s.accentColor;
+      const line = block.lineColor ?? (HEX.test(textColor) && HEX.test(s.contentColor) ? mix(textColor, s.contentColor, 0.84) : "#e5e5e5");
+      const hasLabels = items.some((item) => item.label.trim());
+      return (
+        <div style={{ padding: `4px ${s.padding}px 24px`, color: textColor, fontFamily: s.fontFamily }}>
+          {items.length === 0 ? (
+            <p className="py-3 text-xs text-muted-foreground">Add items in the panel on the right.</p>
+          ) : (
+            <div style={{ borderBottom: `1px solid ${line}` }}>
+              {items.map((item) => (
+                <div key={item.id} className="flex py-3.5" style={{ borderTop: `1px solid ${line}` }}>
+                  {hasLabels && (
+                    <span className="w-[76px] shrink-0 pr-3 text-[15px] font-bold leading-normal" style={{ color: label }}>
+                      {item.label}
+                    </span>
+                  )}
+                  <span className="text-base leading-normal">
+                    <strong>{item.title}</strong>
+                    {item.detail.trim() && (
+                      <>
+                        <br />
+                        <span className="text-[15px] opacity-80">{item.detail}</span>
+                      </>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       );
     }

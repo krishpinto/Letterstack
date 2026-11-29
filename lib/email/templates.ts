@@ -13,13 +13,16 @@ import {
   type EmailDocument,
 } from "./document";
 import { EDITORIAL_TYPE_SCALE } from "./typography";
+import { STARTERS, buildStarter } from "./kit/starters";
 
 export type TemplateCategory =
   | "newsletter"
   | "announce"
   | "welcome"
-  | "product"
-  | "event";
+  | "fundraising"
+  | "event"
+  /** Legacy shop templates only; no longer a gallery filter. */
+  | "product";
 
 export type PrebuiltTemplate = {
   id: string;
@@ -29,15 +32,21 @@ export type PrebuiltTemplate = {
   /** Accent hex used for the gallery card preview (matches the doc's accent). */
   accent: string;
   build: () => EmailDocument;
+  /**
+   * A retired template: not shown in the gallery or the pickers, but still
+   * found by id, so anything that names it (a seed script, an old link)
+   * keeps working.
+   */
+  legacy?: true;
 };
 
 export const TEMPLATE_CATEGORIES: { key: TemplateCategory | "all"; label: string }[] = [
   { key: "all", label: "All" },
   { key: "newsletter", label: "Newsletter" },
-  { key: "announce", label: "Announce" },
-  { key: "product", label: "Sell products" },
+  { key: "event", label: "Events and meetings" },
+  { key: "fundraising", label: "Fundraising" },
+  { key: "announce", label: "News" },
   { key: "welcome", label: "Welcome" },
-  { key: "event", label: "Invite to event" },
 ];
 
 const CORAL = "#E05C3A";
@@ -160,7 +169,12 @@ function grid(columns: ColumnContent[], gap = 16): EmailBlock {
 
 const CTA = "https://example.com";
 
-export const PREBUILT_TEMPLATES: PrebuiltTemplate[] = [
+/**
+ * The first set of starters, built for shops and brands. Retired from the
+ * gallery (the audience is clubs, councils and charities), kept so their
+ * ids still resolve. Documents made from them are copies and never change.
+ */
+const LEGACY_TEMPLATE_LIST: Omit<PrebuiltTemplate, "legacy">[] = [
   {
     id: "student-onboarding",
     title: "Student onboarding",
@@ -1289,6 +1303,33 @@ export const PREBUILT_TEMPLATES: PrebuiltTemplate[] = [
       }),
   },
 ];
+
+export const LEGACY_TEMPLATES: PrebuiltTemplate[] = LEGACY_TEMPLATE_LIST.map((t) => ({
+  ...t,
+  legacy: true,
+}));
+
+/**
+ * The gallery: starters for clubs, councils, charities and community groups,
+ * built from the section presets in ./kit. Each is a v2 (sectioned) document
+ * in one of the kit's looks, recoloured from one brand colour.
+ */
+export const PREBUILT_TEMPLATES: PrebuiltTemplate[] = STARTERS.map((starter) => ({
+  id: starter.id,
+  title: starter.title,
+  description: starter.description,
+  category: starter.category,
+  accent: starter.brand,
+  build: () => buildStarter(starter),
+}));
+
+/** Every template that has ever shipped, the gallery's first. */
+export const ALL_PREBUILT_TEMPLATES: PrebuiltTemplate[] = [...PREBUILT_TEMPLATES, ...LEGACY_TEMPLATES];
+
+/** A template by id, retired ones included. */
+export function findPrebuiltTemplate(id: string | null | undefined): PrebuiltTemplate | undefined {
+  return id ? ALL_PREBUILT_TEMPLATES.find((t) => t.id === id) : undefined;
+}
 
 /**
  * A near-blank starter — used by "Create from scratch". Seeds a heading and a
