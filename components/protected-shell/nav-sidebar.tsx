@@ -31,6 +31,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { CampaignStatusIcon } from "@/components/campaign-status-icon";
 import { onAudienceChanged, onOrganizationChanged } from "@/lib/dashboard-events";
+import { fetchJsonShared } from "@/lib/fetch-json";
 import { cn } from "@/lib/utils";
 
 type RecentCampaign = { id: string; name: string; status: string };
@@ -196,11 +197,11 @@ function useRecentCampaigns() {
   useEffect(() => {
     let alive = true;
     const load = () =>
-      fetch("/api/campaigns")
-        .then((r) => r.json())
+      // Shared with the campaigns page, which asks for the same list on mount.
+      fetchJsonShared<{ campaigns?: RecentCampaign[] }>("/api/campaigns")
         .then((data) => {
-          if (!alive || !data.ok) return;
-          const campaigns: RecentCampaign[] = data.campaigns ?? [];
+          if (!alive) return;
+          const campaigns = data.campaigns ?? [];
           setRecent(
             campaigns.slice(0, 5).map((c) => ({
               id: c.id,
@@ -361,16 +362,19 @@ function useAudienceFolders() {
   useEffect(() => {
     let alive = true;
     const load = () =>
-      fetch("/api/audience/categories")
-        .then((r) => r.json())
+      // Shared with the audience page, which asks for the same folders on mount.
+      fetchJsonShared<{
+        categories: { id: string; name: string }[];
+        mappings: { categoryId: string }[];
+      }>("/api/audience/categories")
         .then((data) => {
-          if (!alive || !data.ok) return;
+          if (!alive) return;
           const counts: Record<string, number> = {};
-          (data.mappings as { categoryId: string }[]).forEach((m) => {
+          data.mappings.forEach((m) => {
             counts[m.categoryId] = (counts[m.categoryId] ?? 0) + 1;
           });
           setFolders(
-            (data.categories as { id: string; name: string }[]).map((c) => ({
+            data.categories.map((c) => ({
               id: c.id,
               name: c.name,
               count: counts[c.id] ?? 0,

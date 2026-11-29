@@ -14,7 +14,7 @@ export async function GET() {
   if (!userId) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
-  const organizationId = await currentOrganizationId();
+  const organizationId = await currentOrganizationId(userId);
   if (!organizationId) {
     return NextResponse.json({ ok: false, error: "Organization required" }, { status: 428 });
   }
@@ -40,7 +40,7 @@ export async function POST() {
   if (!fromEmail) {
     return NextResponse.json({ ok: false, error: "MAIL_FROM missing" }, { status: 400 });
   }
-  const organizationId = await currentOrganizationId();
+  const organizationId = await currentOrganizationId(userId);
   if (!organizationId) {
     return NextResponse.json({ ok: false, error: "Organization required" }, { status: 428 });
   }

@@ -8,6 +8,9 @@ export const DOCUMENT_VERSION = 2;
 /** The fixed id of the section a v1 document is wrapped in, so output is stable. */
 export const LEGACY_SECTION_ID = "section-body";
 
+/** What a saved section stores: versioned so the shape can change later. */
+export type SavedSectionContent = { version: 2; section: EmailSection };
+
 /** The fields every document version has. */
 type DocumentFields = {
   id: string;

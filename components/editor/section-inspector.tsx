@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { ArrowLeft01Icon, Copy01Icon, Delete02Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, Bookmark01Icon, Copy01Icon, Delete02Icon } from "@hugeicons/core-free-icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -38,6 +38,7 @@ export function SectionInspector({
   onCustomise,
   onDuplicate,
   onDelete,
+  onSaveForReuse,
   onClose,
 }: {
   section: EmailSection;
@@ -47,8 +48,11 @@ export function SectionInspector({
   onCustomise: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
+  /** Save a copy to the workspace's saved sections. Absent where there is no workspace. */
+  onSaveForReuse?: () => Promise<void>;
   onClose: () => void;
 }) {
+  const [saving, setSaving] = React.useState(false);
   const [tab, setTab] = React.useState<Tab>("style");
   const legacy = section.legacy === true;
 
@@ -117,6 +121,24 @@ export function SectionInspector({
           <HugeiconsIcon icon={Copy01Icon} strokeWidth={2} data-icon="inline-start" />
           Duplicate
         </Button>
+        {onSaveForReuse && !legacy && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={saving}
+            onClick={async () => {
+              setSaving(true);
+              try {
+                await onSaveForReuse();
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            <HugeiconsIcon icon={Bookmark01Icon} strokeWidth={2} data-icon="inline-start" />
+            {saving ? "Saving…" : "Save for reuse"}
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="sm"

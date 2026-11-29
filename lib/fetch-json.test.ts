@@ -5,6 +5,7 @@ import {
   errorMessage,
   errorMessageFrom,
   fetchJson,
+  fetchJsonShared,
 } from "./fetch-json";
 
 function jsonResponse(body: unknown, status = 200) {
@@ -96,5 +97,60 @@ describe("errorMessage", () => {
     expect(errorMessage(new ApiError("Quota used up", 402))).toBe("Quota used up");
     expect(errorMessage(new TypeError("Failed to fetch"))).toBe(NETWORK_ERROR_MESSAGE);
     expect(errorMessage("weird", "Fallback")).toBe("Fallback");
+  });
+});
+
+describe("fetchJsonShared", () => {
+  it("shares one request between calls made in the same task", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ ok: true, items: [1] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const [a, b] = await Promise.all([
+      fetchJsonShared("/api/shared-same-task"),
+      fetchJsonShared("/api/shared-same-task"),
+    ]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(a).toBe(b);
+  });
+
+  it("starts a new request for a call made in a later task", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchJsonShared("/api/shared-later-task");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await fetchJsonShared("/api/shared-later-task");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not join a request that is still running from an earlier task", async () => {
+    let finish: (response: Response) => void = () => {};
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => (finish = resolve)))
+      .mockImplementationOnce(async () => jsonResponse({ ok: true, version: 2 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = fetchJsonShared("/api/shared-in-flight");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const second = fetchJsonShared("/api/shared-in-flight");
+    finish(jsonResponse({ ok: true, version: 1 }));
+
+    await expect(first).resolves.toEqual({ ok: true, version: 1 });
+    await expect(second).resolves.toEqual({ ok: true, version: 2 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives every caller the same error", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ ok: false, error: "Nope" }, 403)));
+
+    const results = await Promise.allSettled([
+      fetchJsonShared("/api/shared-error"),
+      fetchJsonShared("/api/shared-error"),
+    ]);
+
+    expect(results.map((r) => r.status)).toEqual(["rejected", "rejected"]);
   });
 });

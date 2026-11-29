@@ -51,6 +51,8 @@ import { FormattingToolbar } from "@/components/editor/formatting-toolbar"
 import { SectionList, type SectionActions } from "@/components/editor/section-canvas"
 import { SectionInspector } from "@/components/editor/section-inspector"
 import { AddSectionPicker } from "@/components/editor/add-section-picker"
+import { toast } from "@/components/toast"
+import { errorMessage, fetchJson } from "@/lib/fetch-json"
 import { StylesPanel } from "@/components/editor/styles-panel"
 import { useWebFonts } from "@/components/editor/font-select"
 import { EmailSizeNotice, useCompiledSize } from "@/components/editor/email-size-notice"
@@ -843,6 +845,19 @@ export function EditorShell({
     [updateDocument]
   )
 
+  // A copy goes to the workspace's saved sections; the server sanitizes it.
+  const saveSectionForReuse = React.useCallback(async (section: EmailSection) => {
+    try {
+      await fetchJson("/api/sections", {
+        method: "POST",
+        json: { name: section.name.trim() || "Saved section", section },
+      })
+      toast.success(`Saved "${section.name}" for reuse`)
+    } catch (error) {
+      toast.error(errorMessage(error, "Could not save the section."))
+    }
+  }, [])
+
   const sectionActions = React.useMemo<SectionActions>(
     () => ({
       selectedSectionId,
@@ -1010,6 +1025,7 @@ export function EditorShell({
                       onCustomise={() => updateDocument((current) => customiseLegacySection(current))}
                       onDuplicate={() => handleDuplicateSection(selectedSection.id)}
                       onDelete={() => handleRemoveSection(selectedSection.id)}
+                      onSaveForReuse={() => saveSectionForReuse(selectedSection)}
                       onClose={() => {
                         setSelectedSectionId("")
                         setRightPanel(null)

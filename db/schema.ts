@@ -20,7 +20,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import type { StoredEmailDocument } from "@/lib/email/document";
+import type { SavedSectionContent, StoredEmailDocument } from "@/lib/email/document";
 
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -712,6 +712,30 @@ export const emailTemplates = pgTable("email_templates", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+// Sections saved for reuse, per workspace
+// (db/migrations/0011_saved_sections.sql). Inserting one into an email copies it with
+// fresh ids; editing the saved one later never changes emails already made.
+// No user column, the same as email_templates.
+export const savedSections = pgTable(
+  "saved_sections",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    organizationId: uuid("organization_id").notNull(),
+    name: text("name").notNull(),
+    content: jsonb("content").$type<SavedSectionContent>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("saved_sections_organization_id_idx").on(t.organizationId),
+    foreignKey({
+      name: "saved_sections_organization_id_fkey",
+      columns: [t.organizationId],
+      foreignColumns: [organizations.id],
+    }).onDelete("cascade"),
+  ],
+);
 
 // Embeddable newsletter signup forms. Each form is a public subscribe widget an
 // org drops onto their own site (hosted page at /s/<publicKey>, or the injected
