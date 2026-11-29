@@ -2,9 +2,9 @@
 // organisation is fictional; the copy is short, plain and believable so a
 // club secretary can see their own email in it and type over it.
 //
-// Every template reads well with no photos at all. The newsletter's lead
-// story has an optional photo slot with neutral placeholder art from
-// public/templates/community/, to replace or delete.
+// Every template reads well with no photos at all. The optional photo slots
+// (the newsletter's lead story, the recap's grid) hold neutral placeholder
+// art from public/templates/community/, to replace or delete.
 
 import { createDocument, type EmailDocument, type EmailSection } from "../document";
 import { KIT_ASSETS } from "./assets";
@@ -15,6 +15,7 @@ import {
   donation,
   eventDetails,
   feature,
+  gallery,
   giftLevels,
   hero,
   makeKit,
@@ -280,6 +281,220 @@ export const STARTERS: Starter[] = [
         note: "Questions for the council? Reply to this email and the clerk will answer.",
         social: SOCIAL,
       }),
+    ],
+  },
+  {
+    id: "new-member-welcome",
+    title: "Welcome a new member",
+    description: "A warm hello, three first steps, a word from a member and who to ask.",
+    category: "welcome",
+    brand: "#e8590c",
+    look: "bold",
+    subject: "Welcome to Riverside Runners",
+    previewText: "Everything you need for your first few weeks, from where we meet to who to ask.",
+    sections: (k) => [
+      masthead(k, { org: RIVERSIDE.org, line: "Welcome" }),
+      hero(k, {
+        badge: "New member",
+        title: "Welcome to the club. You're one of us now.",
+        highlight: "You're one of us now.",
+        body: "We're so glad you joined. Here is everything you need for your first few weeks, from where we meet to who to ask.",
+        button: { label: "See this week's runs", href: LINK },
+      }),
+      agenda(k, {
+        label: "Your first steps",
+        title: "Three things to do this week",
+        items: [
+          { label: "1", title: "Join the club WhatsApp group", detail: "Run times, lifts and lost property" },
+          { label: "2", title: "Come to a Tuesday run", detail: "7pm from the boathouse. Three pace groups, and no one gets left behind." },
+          { label: "3", title: "Pick up your club vest", detail: "Free with membership. Ask Jo at the desk." },
+        ],
+      }),
+      stats(k, {
+        title: "The club in numbers",
+        items: [
+          { value: "340", label: "members, every pace" },
+          { value: "3", label: "group runs a week" },
+          { value: "1987", label: "the year we started" },
+        ],
+      }),
+      quote(k, {
+        quote: "I joined not knowing anyone. Six months later I ran my first half marathon with a group of friends.",
+        name: "Hannah Lewis",
+        role: "Member since 2025",
+      }),
+      signOff(k, {
+        body: "If you have a question, just reply to this email. It comes straight to me.",
+        signoff: "See you on Tuesday,",
+        name: "Jo Mensah",
+        role: "Membership secretary, Riverside Runners",
+      }),
+      siteFooter(k, { ...RIVERSIDE, social: SOCIAL }),
+    ],
+  },
+  {
+    id: "agm-notice",
+    title: "Meeting or AGM notice",
+    description: "When and where, the agenda as a numbered list, and a call to join the committee.",
+    category: "event",
+    brand: "#6d28d9",
+    look: "classic",
+    subject: "Notice of our AGM: Thursday 12 March, 7pm",
+    previewText: "Hear what we raised this year, help decide how we spend it, and meet the committee.",
+    sections: (k) => [
+      masthead(k, { org: "Oakfield Primary PTA", line: "Notice of meeting" }),
+      hero(k, {
+        badge: "AGM",
+        title: "You're invited to our Annual General Meeting",
+        highlight: "Annual General Meeting",
+        body: "Every parent and carer at Oakfield is a member of the PTA. Come and hear what we raised this year, and help decide how we spend it.",
+        button: { label: "Tell us you're coming", href: LINK },
+      }),
+      eventDetails(k, {
+        when: { day: "Thursday 12 March", time: "7pm to 8:30pm" },
+        where: { place: "School hall", address: "Oakfield Primary, Bell Road" },
+        extra: "**Who can come:** every parent and carer. Children are welcome, and there will be squash and biscuits.",
+        rsvp: { label: "Tell us you're coming", href: LINK },
+        calendar: {
+          label: "Add to calendar",
+          href: calendarLink("Oakfield PTA AGM", "20270312T190000", "20270312T203000", "Oakfield Primary School, Bell Road"),
+        },
+      }),
+      agenda(k, {
+        label: "Agenda",
+        title: "What we will cover",
+        items: [
+          { label: "1", title: "Welcome and apologies" },
+          { label: "2", title: "Minutes of last year's AGM" },
+          { label: "3", title: "Chair's report", detail: "A look back at the year" },
+          { label: "4", title: "Treasurer's report", detail: "This year's accounts" },
+          { label: "5", title: "Election of officers", detail: "Chair, treasurer and secretary" },
+          { label: "6", title: "Any other business" },
+        ],
+      }),
+      feature(k, {
+        tone: "tint",
+        label: "Join the committee",
+        title: "Could you help run the PTA?",
+        body: "We need a new treasurer and two class reps. It is about two hours a month, and you don't need any experience.",
+        link: { label: "Put yourself forward", href: LINK },
+      }),
+      signOff(k, {
+        body: "Can't make it? Reply to this email to send your apologies or a question for the committee.",
+        signoff: "Thank you,",
+        name: "Amara Shah",
+        role: "Chair, Oakfield Primary PTA",
+      }),
+      siteFooter(k, { org: "Oakfield Primary PTA", address: "Oakfield Primary School, Bell Road, Oakfield OK3 8DN", social: SOCIAL }),
+    ],
+  },
+  {
+    id: "volunteer-call",
+    title: "Call for volunteers",
+    description: "What you need help with, the roles on offer, when and where, and one sign-up button.",
+    category: "announce",
+    brand: "#3d7a2a",
+    look: "bold",
+    subject: "We need 20 pairs of hands this spring",
+    previewText: "Give us a morning a month and help grow food for the whole street.",
+    sections: (k) => [
+      masthead(k, { org: "Greenway Community Garden", line: "Volunteers wanted" }),
+      hero(k, {
+        badge: "Spring volunteering",
+        title: "We need 20 pairs of hands this spring",
+        highlight: "this spring",
+        body: "The beds are dug, the seedlings are in and the season is about to start. Give us a morning a month and help grow food for the whole street.",
+        button: { label: "Sign up to volunteer", href: LINK },
+      }),
+      benefits(k, {
+        title: "Pick a role that suits you",
+        items: [
+          { title: "Growing team", body: "Weeding, watering and planting on Saturday mornings." },
+          { title: "Kids' club helper", body: "Garden games with the after-school group, Wednesdays at 4pm." },
+          { title: "Harvest driver", body: "Take spare vegetables to the food bank, once a month." },
+        ],
+      }),
+      eventDetails(k, {
+        title: "Volunteer days",
+        when: { day: "Every Saturday", time: "10am to 1pm, from 7 March" },
+        where: { place: "Greenway Garden", address: "Behind 40 Greenway Road, Lowfield LF5 1AA" },
+        extra: "**What to bring:** clothes you don't mind getting muddy. We have gloves, tools and plenty of tea.",
+        rsvp: { label: "Sign up to volunteer", href: LINK },
+      }),
+      stats(k, {
+        tone: "surface",
+        title: "What volunteers grew last year",
+        items: [
+          { value: "1.2t", label: "of vegetables" },
+          { value: "64", label: "volunteers" },
+          { value: "18", label: "families fed each week" },
+        ],
+      }),
+      quote(k, {
+        quote: "I came for the vegetables and stayed for the people. It's the best morning of my week.",
+        name: "Dev Patel",
+        role: "Volunteer since 2024",
+      }),
+      siteFooter(k, {
+        org: "Greenway Community Garden",
+        address: "Behind 40 Greenway Road, Lowfield LF5 1AA",
+        note: "Questions? Reply to this email and Maya will get back to you.",
+        social: SOCIAL,
+      }),
+    ],
+  },
+  {
+    id: "thank-you-recap",
+    title: "Thank you and recap",
+    description: "Thank people, show what they made happen in numbers and photos, and say what comes next.",
+    category: "fundraising",
+    brand: "#2f6b4f",
+    look: "bold",
+    subject: "Thank you: the summer fair raised £4,210",
+    previewText: "900 of you came to the green. Here is what you made happen, and what the money buys.",
+    sections: (k) => [
+      masthead(k, { org: MILLBROOK.org, line: "Summer fair" }),
+      hero(k, {
+        badge: "Thank you",
+        title: "Together you raised £4,210",
+        highlight: "£4,210",
+        body: "Last Saturday 900 of you came to the green for the summer fair. Here is what you made happen.",
+        button: { label: "See all the photos", href: LINK },
+      }),
+      stats(k, {
+        items: [
+          { value: "900", label: "people on the green" },
+          { value: "46", label: "volunteers on the day" },
+          { value: "31", label: "dogs in the dog show" },
+        ],
+      }),
+      gallery(k, {
+        title: "A few favourite moments",
+        photos: [
+          { src: `${KIT_ASSETS}/photo-1.png`, alt: "Bunting over the stalls on the green", caption: "The cake stall sold out by 2pm." },
+          { src: `${KIT_ASSETS}/photo-2.png`, alt: "The sun over the green", caption: "Sunshine all day, for once." },
+          { src: `${KIT_ASSETS}/photo-3.png`, alt: "The music tent", caption: "Live music until sunset." },
+          { src: `${KIT_ASSETS}/photo-4.png`, alt: "Trees around the green", caption: "Tug of war: Elm Road won again." },
+        ],
+      }),
+      quote(k, {
+        quote: "Best fair in years. My kids haven't stopped talking about the dog show.",
+        name: "Lucy Byrne",
+        role: "Park Close",
+      }),
+      feature(k, {
+        label: "What happens next",
+        title: "Six new benches by September",
+        body: "Every penny goes to six new benches around the green. We will share the designs next month, and you can vote on where they go.",
+        link: { label: "Read the plan", href: LINK, style: "link" },
+      }),
+      signOff(k, {
+        body: "A huge thank you to every volunteer, stallholder and baker. We couldn't do it without you.",
+        signoff: "See you next year,",
+        name: "Ruth Okafor",
+        role: "Chair, Millbrook Residents' Association",
+      }),
+      siteFooter(k, { ...MILLBROOK, social: SOCIAL }),
     ],
   },
 ];
