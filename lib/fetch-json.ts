@@ -122,3 +122,26 @@ export async function fetchJson<T = Record<string, unknown>>(
 
   return body as T;
 }
+
+const sameTaskRequests = new Map<string, Promise<unknown>>();
+
+/**
+ * fetchJson for a GET that two components load on the same mount, such as a
+ * page and its sidebar both asking for /api/campaigns. Calls made in the same
+ * task (the mount effects of one render) share one request. A call made in a
+ * later task always starts a new request, so a reload after a change never
+ * gets a response that was started before the change.
+ *
+ * Every caller gets the same parsed object. Do not mutate it.
+ */
+export function fetchJsonShared<T = Record<string, unknown>>(url: string): Promise<T> {
+  const pending = sameTaskRequests.get(url);
+  if (pending) return pending as Promise<T>;
+
+  const request = fetchJson<T>(url);
+  sameTaskRequests.set(url, request);
+  setTimeout(() => {
+    if (sameTaskRequests.get(url) === request) sameTaskRequests.delete(url);
+  }, 0);
+  return request;
+}
