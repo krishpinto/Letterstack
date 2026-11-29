@@ -7,8 +7,8 @@ cannot be read back. To change one, generate a new value at the source and paste
 
 | Service | What it does | Where to manage it | Variables |
 |---|---|---|---|
-| Vercel | Hosting, builds, environment variables | Project `letterstack` | — |
-| Neon | Postgres database | Project `blue-glitter-63644869`, branch `production` | `DATABASE_URL` |
+| Vercel | Hosting, builds, environment variables. Functions run in `sin1` (Singapore), next to the database; `vercel.json` sets this. | Project `letterstack` | — |
+| Neon (AWS ap-southeast-1, Singapore) | Postgres database | Project `blue-glitter-63644869`, branch `production` | `DATABASE_URL` |
 | AWS SES (ap-south-1) | Sends email | IAM user for the app, SES configuration set | `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `SES_CONFIGURATION_SET`, `MAIL_FROM` |
 | AWS SNS | Delivers SES bounce, complaint and delivery events | Topic `letterstack-ses-events` | `SES_EVENTS_TOPIC_ARN` |
 | Upstash QStash (US region, us-east-1) | Queues sends, automations and scheduled campaigns | QStash → US Region | `QSTASH_URL`, `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` |
