@@ -23,7 +23,8 @@ function wholePercent(rate: number | null): number | null {
 export const runtime = "nodejs";
 
 export async function GET() {
-  const [organizationId, userId] = await Promise.all([currentOrganizationId(), currentUserId()]);
+  const userId = await currentUserId();
+  const organizationId = await currentOrganizationId(userId);
   if (!organizationId || !userId) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }

@@ -28,6 +28,7 @@ import {
   type DomainIdentityStatus,
 } from "@/lib/send/domain-identity";
 import { decideAddIdentity, isPlatformDomain } from "@/lib/send/domain-ownership";
+import { dnsZoneFor } from "@/lib/send/dns-host";
 import { baseSendingDomain } from "@/lib/send/sender-identity";
 
 export const runtime = "nodejs";
@@ -44,7 +45,7 @@ async function requireOrganization(level: "member" | "manager" = "member") {
       error: NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 }),
     };
   }
-  const organizationId = await currentOrganizationId();
+  const organizationId = await currentOrganizationId(userId);
   if (!organizationId) {
     return {
       error: NextResponse.json(
@@ -75,6 +76,7 @@ type IdentityState = "found" | "missing" | "unavailable";
 function domainEntry(status: DomainIdentityStatus, identity: IdentityState = "found") {
   return {
     domain: status.domain,
+    zone: status.zone,
     identity,
     dkimStatus: status.dkimStatus,
     mailFromStatus: status.mailFromStatus,
@@ -87,6 +89,7 @@ function unknownStatus(domain: string, identity: Exclude<IdentityState, "found">
   return domainEntry(
     {
       domain,
+      zone: dnsZoneFor(domain),
       dkimStatus: identity === "missing" ? "NOT_FOUND" : "UNKNOWN",
       mailFromStatus: identity === "missing" ? "NOT_FOUND" : "UNKNOWN",
       readyToSend: false,

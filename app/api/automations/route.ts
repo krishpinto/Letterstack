@@ -25,7 +25,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const userId = await currentUserId();
-  const organizationId = await currentOrganizationId();
+  const organizationId = await currentOrganizationId(userId);
   if (!userId || !organizationId) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }

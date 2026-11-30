@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangleIcon,
@@ -41,6 +41,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { PageLoader } from "@/components/bar-spinner";
 import { GmailMailboxCard } from "@/components/dashboard/gmail-mailbox-card";
 import { SendingSetupChooser } from "@/components/sending/sending-setup-chooser";
@@ -57,7 +58,10 @@ const LOAD_TIMEOUT_MS = 20_000;
 
 type DnsRecord = {
   type: string;
+  /** Full name, e.g. "mail.example.com". */
   host: string;
+  /** Relative to the zone, e.g. "mail": what most registrars want. */
+  relativeHost: string;
   value: string;
   priority?: number;
   purpose: string;
@@ -66,6 +70,8 @@ type DnsRecord = {
 
 type ConnectedDomain = {
   domain: string;
+  /** The zone the customer edits at their registrar; hosts are relative to it. */
+  zone: string;
   /** Whether SES knows the identity; see GET /api/domains. */
   identity?: "found" | "missing" | "unavailable";
   dkimStatus: string;
@@ -79,6 +85,32 @@ type DomainsState = {
   limit: number;
   domains: ConnectedDomain[];
 };
+
+/** Which form of the host the records table shows and copies. */
+type HostFormat = "short" | "full";
+
+function shownHost(record: DnsRecord, format: HostFormat) {
+  return format === "full" ? record.host : record.relativeHost;
+}
+
+/** A host name that may wrap after its dots instead of mid-label. */
+function breakAtDots(name: string) {
+  return name.split(".").map((label, i) => (
+    <Fragment key={i}>
+      {i > 0 && (
+        <>
+          .<wbr />
+        </>
+      )}
+      {label}
+    </Fragment>
+  ));
+}
+
+/** "news" for news.example.com in the example.com zone. */
+function subdomainLabel(entry: ConnectedDomain) {
+  return entry.domain.slice(0, -(entry.zone.length + 1));
+}
 
 function statusBadge(sesStatus: string | undefined) {
   if (sesStatus === "SUCCESS") return <Badge>Verified</Badge>;
@@ -186,6 +218,9 @@ function DomainsOverview({ focusDomainInput }: { focusDomainInput: boolean }) {
   // shows this with a retry instead of a spinner.
   const [loadError, setLoadError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  // Short hosts by default: most registrars append the domain themselves, so
+  // a pasted full name ends up doubled ("mail.example.com.example.com").
+  const [hostFormat, setHostFormat] = useState<HostFormat>("short");
   // Connecting and disconnecting are owner/admin actions (the API answers 403
   // to members). Members still see status, records and re-check.
   const canManage = useCanManageWorkspace();
@@ -303,20 +338,24 @@ function DomainsOverview({ focusDomainInput }: { focusDomainInput: boolean }) {
   }
 
   function copyAllRecords(entry: ConnectedDomain) {
-    const text = entry.records
-      .map((r) =>
-        [
-          r.purpose,
-          `Type:     ${r.type}`,
-          `Host:     ${r.host}`,
-          `Value:    ${r.value}`,
-          ...(r.priority !== undefined ? [`Priority: ${r.priority}`] : []),
-          "TTL:      Auto / default",
-          "Proxy:    DNS only (grey cloud) — never Proxied",
-        ].join("\n"),
-      )
-      .join("\n\n");
-    void copyText(`all-${entry.domain}`, text);
+    const intro = [
+      `DNS records for ${entry.domain}, to add in the ${entry.zone} zone.`,
+      "Most registrars (GoDaddy, Namecheap, Hostinger…) add the domain automatically,",
+      "so enter only the Host. Cloudflare and Route 53 accept the Host or the Full name.",
+    ].join("\n");
+    const records = entry.records.map((r) =>
+      [
+        r.purpose,
+        `Type:      ${r.type}`,
+        `Host:      ${r.relativeHost}`,
+        `Full name: ${r.host}`,
+        `Value:     ${r.value}`,
+        ...(r.priority !== undefined ? [`Priority:  ${r.priority}`] : []),
+        "TTL:       Auto / default",
+        "Proxy:     DNS only (grey cloud) — never Proxied",
+      ].join("\n"),
+    );
+    void copyText(`all-${entry.domain}`, [intro, ...records].join("\n\n"));
   }
 
   const loading = state === null && !loadError;
@@ -501,22 +540,56 @@ function DomainsOverview({ focusDomainInput }: { focusDomainInput: boolean }) {
                   </Alert>
                 ) : (
                   <div>
-                    <div className="mb-3">
-                      <h2 className="text-sm font-medium">DNS records</h2>
-                      <p className="text-sm text-muted-foreground">
-                        Add these at your DNS provider (GoDaddy, Cloudflare,
-                        Namecheap, …). Nothing existing needs to change. Every
-                        value is a hostname or text — never an IP address. Leave
-                        TTL on Auto/default. On Cloudflare, set each record to
-                        “DNS only” (grey cloud), not Proxied.
-                      </p>
+                    <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="flex flex-col gap-1">
+                        <h2 className="text-sm font-medium">DNS records</h2>
+                        <p className="text-sm">
+                          Most registrars (GoDaddy, Namecheap, Hostinger…) add
+                          your domain automatically, so enter only the Host
+                          shown. Cloudflare and Route 53 accept either.
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                          {entry.zone !== entry.domain &&
+                            `Add them in the ${entry.zone} zone. Hosts are relative to ${entry.zone}, which is why they end in “.${subdomainLabel(entry)}”. `}
+                          Nothing existing needs to change. Every value is a
+                          hostname or text — never an IP address. Leave TTL on
+                          Auto/default. On Cloudflare, set each record to “DNS
+                          only” (grey cloud), not Proxied.
+                        </p>
+                      </div>
+                      <ToggleGroup
+                        type="single"
+                        variant="outline"
+                        size="sm"
+                        value={hostFormat}
+                        onValueChange={(value) => {
+                          if (value) setHostFormat(value as HostFormat);
+                        }}
+                        aria-label="Host format"
+                        className="shrink-0"
+                      >
+                        <ToggleGroupItem
+                          value="short"
+                          className="data-[state=off]:text-muted-foreground"
+                        >
+                          Host
+                        </ToggleGroupItem>
+                        <ToggleGroupItem
+                          value="full"
+                          className="data-[state=off]:text-muted-foreground"
+                        >
+                          Full name
+                        </ToggleGroupItem>
+                      </ToggleGroup>
                     </div>
                     <div className="overflow-x-auto">
                       <Table>
                         <TableHeader>
                           <TableRow>
                             <TableHead>Type</TableHead>
-                            <TableHead>Host</TableHead>
+                            <TableHead>
+                              {hostFormat === "full" ? "Full name" : "Host"}
+                            </TableHead>
                             <TableHead>Value</TableHead>
                             <TableHead>Priority</TableHead>
                             <TableHead>TTL</TableHead>
@@ -534,16 +607,27 @@ function DomainsOverview({ focusDomainInput }: { focusDomainInput: boolean }) {
                             return (
                               <TableRow key={key}>
                                 <TableCell>{record.type}</TableCell>
-                                <TableCell className="max-w-[220px] truncate font-medium">
+                                {/* Wraps instead of truncating: the end of a DKIM
+                                    host ("._domainkey") is the part people check. */}
+                                <TableCell className="min-w-[17rem] max-w-[18rem] whitespace-normal font-medium">
                                   <button
                                     type="button"
-                                    className="inline-flex max-w-full items-center gap-1.5 truncate hover:text-primary"
+                                    className="inline-flex max-w-full items-center gap-1.5 text-left hover:text-primary"
                                     onClick={() =>
-                                      void copyText(`${key}-host`, record.host)
+                                      void copyText(
+                                        `${key}-host`,
+                                        shownHost(record, hostFormat),
+                                      )
                                     }
-                                    title="Copy host"
+                                    title={
+                                      hostFormat === "full"
+                                        ? "Copy full name"
+                                        : `Copy host (full name: ${record.host})`
+                                    }
                                   >
-                                    <span className="truncate">{record.host}</span>
+                                    <span>
+                                      {breakAtDots(shownHost(record, hostFormat))}
+                                    </span>
                                     <CopyIcon className="size-3 shrink-0" />
                                   </button>
                                   {copied === `${key}-host` && (
@@ -611,7 +695,7 @@ function DomainsOverview({ focusDomainInput }: { focusDomainInput: boolean }) {
               </CardContent>
               )}
 
-              <CardFooter className="justify-between gap-3">
+              <CardFooter className="flex-wrap justify-between gap-3">
                 <div className="flex gap-2">
                   {!entry.readyToSend && entry.records.length > 0 && (
                     <Button
