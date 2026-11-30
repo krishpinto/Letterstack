@@ -10,7 +10,9 @@ import { dashboardSeries, dashboardStats } from "@/db/dashboard";
 import { engagementByOrganization } from "@/db/events";
 import { listAutomationsForOrganization } from "@/db/automations";
 import { listSendingDomains } from "@/db/sending-domains";
-import { currentOrganizationId } from "@/lib/auth-helpers";
+import { getSendingSetupFacts } from "@/db/sending-setup";
+import { currentOrganizationId, currentUserId } from "@/lib/auth-helpers";
+import { hasChosenSender } from "@/lib/send/sending-setup";
 import { baseSendingDomain } from "@/lib/send/sender-identity";
 import { ratio, toPercent } from "@/lib/analytics/rates";
 
@@ -21,13 +23,14 @@ function wholePercent(rate: number | null): number | null {
 export const runtime = "nodejs";
 
 export async function GET() {
-  const organizationId = await currentOrganizationId();
-  if (!organizationId) {
+  const userId = await currentUserId();
+  const organizationId = await currentOrganizationId(userId);
+  if (!organizationId || !userId) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 
   try {
-    const [stats, series, campaigns, engagement, templates, templatesTotal, automations, domains, formsTotal] =
+    const [stats, series, campaigns, engagement, templates, templatesTotal, automations, domains, formsTotal, senderFacts] =
       await Promise.all([
         dashboardStats(organizationId),
         dashboardSeries(organizationId, 14),
@@ -55,6 +58,7 @@ export async function GET() {
           .from(signupForms)
           .where(eq(signupForms.organizationId, organizationId))
           .then((rows) => rows[0]?.count ?? 0),
+        getSendingSetupFacts(organizationId, userId),
       ]);
 
     const recentCampaigns = campaigns.slice(0, 6).map((c) => {
@@ -91,6 +95,8 @@ export async function GET() {
         domainsVerified: verifiedDomains,
         domainsTotal: domains.length,
         defaultSendingDomain: baseSendingDomain(),
+        // Picked a way to send: a domain, own LetterStack address or Gmail.
+        senderChosen: hasChosenSender(senderFacts),
       },
     });
   } catch (err) {

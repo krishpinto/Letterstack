@@ -16,10 +16,10 @@ import { errorMessage, fetchJson } from "@/lib/fetch-json";
 
 /**
  * The workspace's own address on the shared sending domain
- * (kripsy@letterstack.site). Used in two places: Settings → Sending, where
- * it sits with the other sender defaults, and the "Shared address" block on
- * the domains page. It loads and saves its own state through
- * /api/sending/shared-address, so neither page has to know its shape.
+ * (kripsy@letterstack.site). Used in three places: Settings → Sending, where
+ * it sits with the other sender defaults, the "Shared address" block on the
+ * domains page, and the sending-setup chooser. It loads and saves its own
+ * state through /api/sending/shared-address, so no page has to know its shape.
  */
 
 type SharedAddressState = {
@@ -48,15 +48,18 @@ export function SharedAddressField({
   variant = "settings",
   onChange,
 }: {
-  /** "settings": always shows the editor. "compact": a summary that opens it. */
-  variant?: "settings" | "compact";
+  /**
+   * "settings": always shows the editor. "compact": a summary that opens it.
+   * "setup": just the editor, for the sending-setup chooser.
+   */
+  variant?: "settings" | "compact" | "setup";
   /** Called with the new address after a successful claim. */
   onChange?: (address: string) => void;
 }) {
   const [state, setState] = useState<SharedAddressState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [value, setValue] = useState("");
-  const [editing, setEditing] = useState(variant === "settings");
+  const [editing, setEditing] = useState(variant !== "compact");
   const [availability, setAvailability] = useState<Availability>({ kind: "idle" });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -259,6 +262,15 @@ export function SharedAddressField({
       </AlertDescription>
     </Alert>
   );
+
+  if (variant === "setup") {
+    return (
+      <div className="flex flex-col gap-2">
+        {paused}
+        {editor}
+      </div>
+    );
+  }
 
   if (variant === "compact") {
     return (

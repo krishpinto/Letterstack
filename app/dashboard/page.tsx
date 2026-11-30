@@ -115,6 +115,7 @@ type Services = {
   domainsVerified: string[];
   domainsTotal: number;
   defaultSendingDomain: string;
+  senderChosen: boolean;
 };
 
 type DashboardData = {
@@ -267,15 +268,17 @@ export default function DashboardHome() {
       icon: SendIcon,
     },
     {
+      // Keeps the "domain" id so StepMockup still draws its DNS card.
       id: "domain",
-      title: "Send from your own domain",
-      done: services.domainsVerified.length > 0,
+      title: "Choose how you send",
+      done: services.senderChosen,
       optional: true,
-      heading: "Use your own sending domain",
+      heading: "Choose how your newsletters are sent",
       description:
-        "Authenticate a custom domain for the strongest deliverability and branding. Optional — the shared domain works out of the box.",
-      href: "/dashboard/domains",
-      cta: "Set up a domain",
+        "Your own domain, a LetterStack address, or your Gmail. Answer one question and we point you to the best one. Until then, campaigns go out from our shared address.",
+      // ?setup=1 opens the chooser even after "Skip for now".
+      href: services.senderChosen ? "/dashboard/domains" : "/dashboard/domains?setup=1",
+      cta: "Choose how you send",
       icon: GlobeIcon,
     },
     {

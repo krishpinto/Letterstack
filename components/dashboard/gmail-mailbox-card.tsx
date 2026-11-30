@@ -29,6 +29,7 @@ import {
   GmailInvitesSection,
 } from "@/components/dashboard/gmail-invites-section";
 import { errorMessage, fetchJson } from "@/lib/fetch-json";
+import { GMAIL_BETA_NOTE, GMAIL_SENDING_BETA } from "@/lib/send/gmail-beta";
 
 type Mailbox = {
   id: string;
@@ -152,11 +153,15 @@ export function GmailMailboxCard() {
           <MailIcon className="size-5" />
         </span>
         <div>
-          <CardTitle>Gmail account</CardTitle>
+          <CardTitle className="flex items-center gap-2">
+            Gmail account
+            {GMAIL_SENDING_BETA && <Badge variant="outline">Beta</Badge>}
+          </CardTitle>
           <CardDescription>
             No domain to verify? Connect your own Gmail account and send from
             it instead — same editor, same campaigns, sent as a real Gmail
             message.
+            {GMAIL_SENDING_BETA ? ` ${GMAIL_BETA_NOTE}` : ""}
           </CardDescription>
         </div>
       </CardHeader>

@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
@@ -41,10 +42,16 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { PageLoader } from "@/components/bar-spinner";
 import { GmailMailboxCard } from "@/components/dashboard/gmail-mailbox-card";
+import { SendingSetupChooser } from "@/components/sending/sending-setup-chooser";
 import { SharedAddressField } from "@/components/sending/shared-address-field";
 import { useCanManageWorkspace } from "@/components/protected-shell/workspace-role";
 import { errorMessage, fetchJson } from "@/lib/fetch-json";
+import {
+  sendingSetupSkipKey,
+  shouldShowSendingChooser,
+} from "@/lib/send/sending-setup";
 
 /** Past this, a load is reported as failed instead of spinning on. */
 const LOAD_TIMEOUT_MS = 20_000;
@@ -112,7 +119,97 @@ function statusBadge(sesStatus: string | undefined) {
   return <Badge variant="outline">Pending</Badge>;
 }
 
+type SendingSetup = {
+  organizationId: string;
+  hasSender: boolean;
+  canManage: boolean;
+  suggestedAddress: string | null;
+};
+
+function readSkipped(organizationId: string): boolean {
+  try {
+    return window.localStorage.getItem(sendingSetupSkipKey(organizationId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A workspace that hasn't picked a way to send meets the sending-setup
+ * chooser here instead of the DNS form. Everyone else, and anyone who skips
+ * or finishes it, gets the page below.
+ */
 export default function DomainsPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const forced = searchParams.get("setup") === "1";
+  const returningFromGmail = searchParams.get("gmail") !== null;
+
+  // undefined while loading; null when the check failed (show the page).
+  const [setup, setSetup] = useState<(SendingSetup & { skipped: boolean }) | null | undefined>(
+    undefined,
+  );
+  // Closed for this visit: a choice was made, or Skip for now.
+  const [closed, setClosed] = useState(false);
+  const [focusDomain, setFocusDomain] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchJson<SendingSetup>("/api/sending/setup", {
+      signal: AbortSignal.timeout(LOAD_TIMEOUT_MS),
+    })
+      .then((data) => {
+        if (!cancelled) setSetup({ ...data, skipped: readSkipped(data.organizationId) });
+      })
+      .catch(() => {
+        if (!cancelled) setSetup(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function close() {
+    setClosed(true);
+    if (forced) router.replace("/dashboard/domains", { scroll: false });
+  }
+
+  if (setup === undefined) return <PageLoader className="h-full" />;
+
+  const showChooser =
+    setup !== null &&
+    !closed &&
+    shouldShowSendingChooser({
+      hasSender: setup.hasSender,
+      canManage: setup.canManage,
+      skipped: setup.skipped,
+      forced,
+      returningFromGmail,
+    });
+
+  if (!showChooser) return <DomainsOverview focusDomainInput={focusDomain} />;
+
+  return (
+    <SendingSetupChooser
+      suggestedAddress={setup.suggestedAddress}
+      onChooseDomain={() => {
+        setFocusDomain(true);
+        close();
+      }}
+      onAddressSaved={close}
+      onSkip={() => {
+        try {
+          window.localStorage.setItem(sendingSetupSkipKey(setup.organizationId), "1");
+        } catch {
+          // Storage unavailable: it just shows again next visit.
+        }
+        close();
+      }}
+    />
+  );
+}
+
+function DomainsOverview({ focusDomainInput }: { focusDomainInput: boolean }) {
   const [state, setState] = useState<DomainsState | null>(null);
   const [domainInput, setDomainInput] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -159,6 +256,15 @@ export default function DomainsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Arrived from the chooser's "Connect your domain": put the cursor in the
+  // domain field once the form has rendered.
+  const domainFieldReady = state !== null;
+  useEffect(() => {
+    if (focusDomainInput && domainFieldReady) {
+      document.getElementById("domain-name")?.focus();
+    }
+  }, [focusDomainInput, domainFieldReady]);
 
   async function retryLoad() {
     setLoadError(null);
