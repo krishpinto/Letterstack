@@ -371,8 +371,9 @@ async function executeSendEmail(
   });
   const compiled = compileEmailDocument(doc);
 
-  // The shared domain has no inbox, so replies go to the workspace default
-  // or its owner. Automation steps have no Reply-To of their own.
+  // Most shared-domain addresses have no inbox, so replies go to the
+  // workspace default or its owner; hello@ keeps its own (resolveReplyTo).
+  // Automation steps have no Reply-To of their own.
   const replyTo = await replyToForSend(organizationId, fromEmail, null, shared?.defaultReplyTo);
   // The workspace's sender name, never ours, when the step left it empty.
   const fromName =

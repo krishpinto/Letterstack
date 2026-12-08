@@ -18,7 +18,7 @@ import { getOrganizationForUser, getSenderDefaults } from "@/db/organizations";
 import { listVerifiedSendingDomains } from "@/db/sending-domains";
 import { listMailboxesForUser } from "@/db/connected-mailboxes";
 import { isAllowedFromEmail, SENDING_LOCALPART } from "@/lib/send/sender-identity";
-import { isSharedDomainAddress } from "@/lib/send/shared-sender";
+import { isSharedDomainAddress, isSharedInboxAddress } from "@/lib/send/shared-sender";
 import { getSharedSender } from "@/db/shared-sender";
 import { currentOrganizationId, currentUserId } from "@/lib/auth-helpers";
 
@@ -155,8 +155,10 @@ export async function POST(request: Request) {
       fromEmail,
       // Applied at creation rather than at send: a draft should show where
       // its replies will land while it is still being written, and the editor
-      // reads this off the campaign row.
-      replyTo: senderDefaults.defaultReplyTo,
+      // reads this off the campaign row. A shared address with its own inbox
+      // (hello@letterstack.site) takes its replies itself, so the default is
+      // not copied onto it (see resolveReplyTo).
+      replyTo: isSharedInboxAddress(fromEmail) ? null : senderDefaults.defaultReplyTo,
       html,
       text,
       document: doc,
