@@ -1,10 +1,12 @@
 // Creates a Razorpay order for the active organization.
 //
-// POST { item } — a key from lib/payments/catalog.ts. The amount comes from
-// that catalog, never from the request: the browser picks what it's buying,
-// the server decides what it costs. Returns the order id the checkout widget
-// needs. Nothing counts as paid until a signature verifies, in
-// /api/payments/verify or /api/payments/webhook.
+// POST { item, currency? } — a key from lib/payments/catalog.ts. The amount
+// comes from that catalog, never from the request: the browser picks what
+// it's buying, the server decides what it costs. `currency` is optional and
+// defaults to INR; anything checkout can't charge in (every other currency
+// today) is refused rather than quietly charged in rupees. Returns the order
+// id the checkout widget needs. Nothing counts as paid until a signature
+// verifies, in /api/payments/verify or /api/payments/webhook.
 
 import { type NextRequest, NextResponse } from "next/server";
 import { getOrganizationForUser } from "@/db/organizations";
@@ -12,7 +14,7 @@ import { recordOrder } from "@/db/payments";
 import { isAdmin } from "@/lib/admin";
 import { auth } from "@/lib/auth";
 import { currentOrganizationId } from "@/lib/auth-helpers";
-import { getPaymentItem, itemDisplayName } from "@/lib/payments/catalog";
+import { chargeFor, itemDisplayName } from "@/lib/payments/catalog";
 import { quoteItemForOrganization } from "@/lib/payments/quote";
 import { createOrder } from "@/lib/payments/razorpay";
 
@@ -62,13 +64,24 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json().catch(() => null);
   const itemKey = String(body?.item ?? "");
-  const item = getPaymentItem(itemKey);
-  if (!item) {
+  const requestedCurrency =
+    body?.currency === undefined || body?.currency === null
+      ? undefined
+      : String(body.currency);
+  const charge = chargeFor(itemKey, requestedCurrency);
+  if (!charge.ok) {
     return NextResponse.json(
-      { ok: false, error: "Unknown item." },
+      {
+        ok: false,
+        error:
+          charge.reason === "currency_not_chargeable"
+            ? "Payments are taken in Indian rupees (INR) only."
+            : "Unknown item.",
+      },
       { status: 400 },
     );
   }
+  const { item } = charge;
   if (item.adminOnly && !isAdmin(session?.user)) {
     return NextResponse.json({ ok: false, error: "Not found" }, { status: 404 });
   }
@@ -86,8 +99,8 @@ export async function POST(request: NextRequest) {
 
   try {
     const order = await createOrder({
-      amount: item.amount,
-      currency: item.currency,
+      amount: charge.amount,
+      currency: charge.currency,
       receipt,
       notes: { organizationId: organization.id, userId, item: itemKey },
     });
@@ -96,8 +109,8 @@ export async function POST(request: NextRequest) {
       userId,
       razorpayOrderId: order.id,
       item: itemKey,
-      amount: item.amount,
-      currency: item.currency,
+      amount: charge.amount,
+      currency: charge.currency,
       receipt,
     });
 

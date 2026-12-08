@@ -15,6 +15,7 @@ import {
 
 import { cn } from "@/lib/utils";
 import { type PlanKey } from "@/lib/plans/limits";
+import { type DisplayCurrency } from "@/lib/plans/regional-prices";
 import { AccountPanel } from "@/components/settings/account-panel";
 import { OrganizationPanel } from "@/components/settings/organization-panel";
 import { BillingPanel } from "@/components/settings/billing-panel";
@@ -118,6 +119,7 @@ export function SettingsShell({
     isTrial?: boolean;
     trialEnded?: boolean;
     daysLeft?: number | null;
+    currency?: DisplayCurrency;
   };
   sending: Sending;
   security: { hasPassword: boolean; googleSignInEnabled: boolean };
@@ -256,6 +258,7 @@ export function SettingsShell({
               isTrial={billing.isTrial}
               trialEnded={billing.trialEnded}
               daysLeft={billing.daysLeft}
+              currency={billing.currency}
             />
           )}
           {activeSection === "sending" && (

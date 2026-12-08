@@ -297,13 +297,16 @@ export function planAllowsApi(plan: PlanKey | string): boolean {
 /**
  * The quota bullets shown on a pricing card, built from the enforced numbers
  * so the marketing copy cannot drift from what the code actually allows.
+ *
+ * `locale` sets digit grouping: en-IN (1,50,000) for Indian visitors, en-US
+ * (150,000) for everyone else.
  */
-export function planHighlights(plan: PlanKey): string[] {
+export function planHighlights(plan: PlanKey, locale = "en-IN"): string[] {
   const limits = PLAN_LIMITS[plan];
   const plus = limits.negotiable ? "+" : "";
   return [
-    `${limits.contacts.toLocaleString("en-IN")}${plus} contacts`,
-    `${limits.emailsPerMonth.toLocaleString("en-IN")}${plus} emails a month`,
+    `${limits.contacts.toLocaleString(locale)}${plus} contacts`,
+    `${limits.emailsPerMonth.toLocaleString(locale)}${plus} emails a month`,
     `${limits.domains}${plus} sending domain${limits.domains === 1 ? "" : "s"}`,
     ...limits.extras,
   ];

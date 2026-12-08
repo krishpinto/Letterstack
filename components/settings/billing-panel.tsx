@@ -24,6 +24,13 @@ import {
   type PlanKey,
   yearlyPricing,
 } from "@/lib/plans/limits";
+import {
+  billedInRupeesNote,
+  formatPrice,
+  planPrice,
+  REGIONAL_PRICES,
+  type DisplayCurrency,
+} from "@/lib/plans/regional-prices";
 
 function UsageRow({
   icon: Icon,
@@ -113,13 +120,23 @@ function PlanOffer({
   heading,
   profile,
   onPaid,
+  currency,
 }: {
   plan: PlanKey;
   heading: string;
   profile?: { name?: string | null; email?: string | null };
   onPaid: () => void;
+  currency: DisplayCurrency;
 }) {
   const limits = PLAN_LIMITS[plan];
+  // The buttons always name the rupee amount, because that is what Razorpay
+  // charges. Outside India the visitor's currency rides alongside as an
+  // approximation, with the plain line below saying how they're billed.
+  const approximate = !REGIONAL_PRICES[currency].chargeable;
+  const localMonthly = planPrice(plan, "monthly", currency);
+  const localYearly = planPrice(plan, "yearly", currency);
+  const approx = (amount: number | null) =>
+    approximate && amount ? ` (≈ ${formatPrice(amount, currency)})` : "";
   const items = checkoutItemsFor(plan);
   // Null on Free and Business — nothing to discount, nothing to cross out.
   const annual = yearlyPricing(plan);
@@ -146,16 +163,18 @@ function PlanOffer({
             <RazorpayCheckoutButton
               item={items.yearly}
               label={
-                annual
-                  ? `₹${limits.yearlyPrice!.toLocaleString("en-IN")} / year — save ₹${annual.saved.toLocaleString("en-IN")}`
-                  : `₹${limits.yearlyPrice!.toLocaleString("en-IN")} / year`
+                approximate
+                  ? `₹${limits.yearlyPrice!.toLocaleString("en-IN")} / year${approx(localYearly)}`
+                  : annual
+                    ? `₹${limits.yearlyPrice!.toLocaleString("en-IN")} / year — save ₹${annual.saved.toLocaleString("en-IN")}`
+                    : `₹${limits.yearlyPrice!.toLocaleString("en-IN")} / year`
               }
               prefill={profile}
               onPaid={onPaid}
             />
             <RazorpayCheckoutButton
               item={items.monthly}
-              label={`₹${limits.monthlyPrice!.toLocaleString("en-IN")} / month`}
+              label={`₹${limits.monthlyPrice!.toLocaleString("en-IN")} / month${approx(localMonthly)}`}
               prefill={profile}
               onPaid={onPaid}
             />
@@ -166,19 +185,29 @@ function PlanOffer({
               <li>Monthly: {quote.monthly.summary}</li>
             </ul>
           ) : null}
-          <p className="text-xs text-muted-foreground">
-            {annual ? (
-              <>
-                Yearly is{" "}
-                <span className="line-through">
-                  ₹{annual.list.toLocaleString("en-IN")}
-                </span>{" "}
-                ₹{annual.price.toLocaleString("en-IN")} — {annual.monthsFree}{" "}
-                months free.{" "}
-              </>
-            ) : null}
-            Pay by UPI, card, or netbanking. Prices exclude GST.
-          </p>
+          {approximate ? (
+            <p className="text-xs text-muted-foreground">
+              {annual ? <>Yearly is {annual.monthsFree} months free. </> : null}
+              {billedInRupeesNote(
+                `₹${limits.yearlyPrice!.toLocaleString("en-IN")} a year, ` +
+                  `₹${limits.monthlyPrice!.toLocaleString("en-IN")} a month`,
+              )}
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {annual ? (
+                <>
+                  Yearly is{" "}
+                  <span className="line-through">
+                    ₹{annual.list.toLocaleString("en-IN")}
+                  </span>{" "}
+                  ₹{annual.price.toLocaleString("en-IN")} — {annual.monthsFree}{" "}
+                  months free.{" "}
+                </>
+              ) : null}
+              Pay by UPI, card, or netbanking. Prices exclude GST.
+            </p>
+          )}
         </>
       ) : (
         <>
@@ -212,6 +241,7 @@ export function BillingPanel({
   isTrial = false,
   trialEnded = false,
   daysLeft,
+  currency = "INR",
 }: {
   sends: { used: number; limit: number };
   domains: { used: number; limit: number };
@@ -224,6 +254,8 @@ export function BillingPanel({
   isTrial?: boolean;
   trialEnded?: boolean;
   daysLeft?: number | null;
+  /** The visitor's display currency. Checkout charges INR whatever this is. */
+  currency?: DisplayCurrency;
 }) {
   const router = useRouter();
   const onPaidPlan = plan !== "free";
@@ -357,6 +389,7 @@ export function BillingPanel({
           heading={`Continue on ${current.label}`}
           profile={profile}
           onPaid={refresh}
+          currency={currency}
         />
       ) : null}
 
@@ -367,6 +400,7 @@ export function BillingPanel({
           heading={`Upgrade to ${PLAN_LIMITS[key].label}`}
           profile={profile}
           onPaid={refresh}
+          currency={currency}
         />
       ))}
 
