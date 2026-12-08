@@ -5,7 +5,7 @@ import type { WidgetConfig } from "@/lib/forms/widget";
 
 // React rendering of the subscribe widget for the hosted /s/<key> page. Mirrors
 // the vanilla-JS embed (lib/forms/widget + app/embed) — same fields, honeypot,
-// double opt-in POST, and the same layout/theme/corner styling. All the visual
+// single opt-in POST, and the same layout/theme/corner styling. All the visual
 // tokens are per-form data (chosen colors/theme), so they can only be applied as
 // inline styles — there are no static classes for a runtime-chosen palette.
 export function SubscribeWidget({ config }: { config: WidgetConfig }) {

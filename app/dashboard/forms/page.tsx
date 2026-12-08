@@ -241,7 +241,7 @@ function FormsEmptyState({
         <EmptyDescription>
           {hasForms
             ? "Try a different search or type filter."
-            : "Create a signup form, then drop its one-line snippet onto any website. People who subscribe get added to your audience after they confirm their email."}
+            : "Create a signup form, then drop its one-line snippet onto any website. People who subscribe are added to your audience straight away."}
         </EmptyDescription>
       </EmptyHeader>
       {!hasForms && (
