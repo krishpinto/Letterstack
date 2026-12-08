@@ -75,7 +75,10 @@ export async function getSenderPolicy(organizationId: string) {
   };
 }
 
-/** The owner's account email: where replies to shared-domain mail go by default. */
+/**
+ * The owner's account email: where replies to shared-domain mail go by
+ * default, and who SHARED_RESERVED_ADDRESS_OWNERS is matched against.
+ */
 export async function getOwnerEmail(organizationId: string): Promise<string | null> {
   const [row] = await db
     .select({ email: users.email })
@@ -93,7 +96,8 @@ export async function getOwnerEmail(organizationId: string): Promise<string | nu
 
 /**
  * The Reply-To for one send (see resolveReplyTo). Looks the owner up only
- * when nothing else applies, so sends with a Reply-To cost no extra query.
+ * when nothing else applies, so sends with a Reply-To, and sends from a
+ * shared inbox address (hello@), cost no extra query.
  */
 export async function replyToForSend(
   organizationId: string,

@@ -122,6 +122,48 @@ const BRANDS = new Set([
  */
 const BLOCKED_FRAGMENTS = ["letterstack", "paypal", "noreply", "no-reply", "postmaster", "mailer-daemon"];
 
+/**
+ * Reserved local parts that an allowlisted account may still claim (see
+ * isReservedAddressOwner). Only names the platform itself uses go here, never
+ * a role address that customers could mistake for us in someone else's hands.
+ * Brands and blocked fragments are refused for everyone, allowlist or not.
+ */
+export const UNLOCKABLE_RESERVED_LOCAL_PARTS: readonly string[] = ["hello"];
+
+/**
+ * Local parts on the shared domain that have a real inbox (Zoho). Replies to
+ * these go back to the sender address itself. Every other local part on the
+ * shared domain has no inbox, so its replies need a fallback (resolveReplyTo).
+ */
+export const SHARED_INBOX_LOCAL_PARTS: readonly string[] = ["hello"];
+
+/**
+ * The account emails in SHARED_RESERVED_ADDRESS_OWNERS: comma-separated,
+ * trimmed and lowercased. Empty or unset means nobody.
+ */
+export function parseReservedAddressOwners(raw: string | null | undefined): Set<string> {
+  return new Set(
+    (raw ?? "")
+      .split(",")
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
+
+/**
+ * Whether a workspace whose owner signs in as `ownerEmail` may claim an
+ * unlockable reserved local part. `raw` is the env value; it is a parameter
+ * so the check stays pure.
+ */
+export function isReservedAddressOwner(
+  ownerEmail: string | null | undefined,
+  raw: string | null | undefined = process.env.SHARED_RESERVED_ADDRESS_OWNERS,
+): boolean {
+  const email = ownerEmail?.trim().toLowerCase();
+  if (!email) return false;
+  return parseReservedAddressOwners(raw).has(email);
+}
+
 const SHAPE = /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/;
 
 export type LocalPartCheck =
@@ -136,8 +178,15 @@ export function normalizeLocalPart(raw: string): string {
 /**
  * Whether `raw` may be claimed as a workspace's address, before uniqueness
  * (which only the database can answer). Returns the normalized value.
+ *
+ * `allowReserved` lets a local part in UNLOCKABLE_RESERVED_LOCAL_PARTS
+ * through. Every other reserved word, brand and blocked fragment is still
+ * refused.
  */
-export function checkLocalPart(raw: string): LocalPartCheck {
+export function checkLocalPart(
+  raw: string,
+  options: { allowReserved?: boolean } = {},
+): LocalPartCheck {
   const value = normalizeLocalPart(raw);
   if (value.length < SHARED_LOCAL_PART_MIN || value.length > SHARED_LOCAL_PART_MAX) {
     return {
@@ -154,7 +203,12 @@ export function checkLocalPart(raw: string): LocalPartCheck {
   if (value.includes("..")) {
     return { ok: false, error: "Two dots in a row are not allowed in an email address." };
   }
-  if (RESERVED.has(value) || BRANDS.has(value) || BLOCKED_FRAGMENTS.some((f) => value.includes(f))) {
+  const unlocked = options.allowReserved === true && UNLOCKABLE_RESERVED_LOCAL_PARTS.includes(value);
+  if (
+    (RESERVED.has(value) && !unlocked) ||
+    BRANDS.has(value) ||
+    BLOCKED_FRAGMENTS.some((f) => value.includes(f))
+  ) {
     return { ok: false, error: `"${value}" is reserved. Choose a name that is yours.` };
   }
   return { ok: true, value };
@@ -190,6 +244,16 @@ export function sharedAddressFor(localPart: string): string {
  */
 export function effectiveSharedAddress(localPart: string | null | undefined): string {
   return localPart ? sharedAddressFor(localPart) : (process.env.MAIL_FROM ?? "");
+}
+
+/**
+ * Whether `email` is a shared-domain address with a real inbox
+ * (SHARED_INBOX_LOCAL_PARTS), such as hello@letterstack.site.
+ */
+export function isSharedInboxAddress(email: string): boolean {
+  if (!isSharedDomainAddress(email)) return false;
+  const local = email.slice(0, email.lastIndexOf("@")).trim().toLowerCase();
+  return SHARED_INBOX_LOCAL_PARTS.includes(local);
 }
 
 /** Whether `email` is on the shared sending domain (any local part). */
@@ -249,12 +313,15 @@ export function formatFromAddress(name: string, email: string): string {
 /**
  * Where replies to a send go.
  *
- * An explicit Reply-To always wins. Without one, a send from the shared
- * domain needs a fallback: letterstack.site has no MX, so a reply to
- * kripsy@letterstack.site would bounce. The fallback is the workspace's
- * default Reply-To, then its owner's account email, so a reply reaches a
- * person. A send from the workspace's own verified domain keeps the normal
- * reply-to-sender behaviour, because that domain may well have an inbox.
+ * An explicit Reply-To always wins. Without one, a send from a shared-domain
+ * address with a real inbox (hello@letterstack.site) gets that address
+ * itself, never the workspace default or the owner. Any other shared-domain
+ * address needs a fallback: only the inbox local parts have a mailbox, so a
+ * reply to kripsy@letterstack.site would bounce. The fallback is the
+ * workspace's default Reply-To, then its owner's account email, so a reply
+ * reaches a person. A send from the workspace's own verified domain keeps
+ * the normal reply-to-sender behaviour, because that domain may well have an
+ * inbox.
  */
 export function resolveReplyTo(input: {
   fromEmail: string;
@@ -265,5 +332,6 @@ export function resolveReplyTo(input: {
   const explicit = input.replyTo?.trim();
   if (explicit) return explicit;
   if (!isSharedDomainAddress(input.fromEmail)) return undefined;
+  if (isSharedInboxAddress(input.fromEmail)) return input.fromEmail.trim().toLowerCase();
   return input.defaultReplyTo?.trim() || input.ownerEmail?.trim() || undefined;
 }

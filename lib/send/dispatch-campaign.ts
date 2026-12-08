@@ -119,8 +119,9 @@ async function sesChannel(campaign: Campaign): Promise<Channel> {
     fromName: campaign.fromName,
     fromEmail: campaign.fromEmail,
     // sendCampaignBatch passes this to SES as ReplyToAddresses. On the
-    // shared domain, which has no inbox, an empty one falls back to the
-    // workspace default and then the owner (see resolveReplyTo).
+    // shared domain an empty one becomes the sender itself for an inbox
+    // address (hello@), else the workspace default and then the owner
+    // (see resolveReplyTo).
     replyTo: await replyToForSend(
       campaign.organizationId,
       campaign.fromEmail,

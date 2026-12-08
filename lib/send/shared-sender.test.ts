@@ -5,8 +5,11 @@ import {
   checkLocalPart,
   effectiveSharedAddress,
   formatFromAddress,
+  isReservedAddressOwner,
   isSharedDomainAddress,
+  isSharedInboxAddress,
   nextChangeAllowedAt,
+  parseReservedAddressOwners,
   resolveReplyTo,
   sharedAddressFor,
   shouldPauseSharedSender,
@@ -167,6 +170,94 @@ describe("formatFromAddress", () => {
   });
 });
 
+describe("checkLocalPart with allowReserved", () => {
+  it("refuses hello by default", () => {
+    expect(checkLocalPart("hello").ok).toBe(false);
+    expect(checkLocalPart("hello", {}).ok).toBe(false);
+    expect(checkLocalPart("hello", { allowReserved: false }).ok).toBe(false);
+  });
+
+  it("allows hello for an allowlisted workspace", () => {
+    expect(checkLocalPart("hello", { allowReserved: true })).toEqual({ ok: true, value: "hello" });
+    expect(checkLocalPart("  HELLO ", { allowReserved: true })).toEqual({ ok: true, value: "hello" });
+  });
+
+  it("still refuses every other reserved word, brand and blocked fragment", () => {
+    for (const name of [
+      "support",
+      "admin",
+      "newsletter",
+      "noreply",
+      "letterstack",
+      "letterstack-hello",
+      "hello-letterstack",
+      "paypal",
+      "google",
+    ]) {
+      expect(checkLocalPart(name, { allowReserved: true }).ok, name).toBe(false);
+    }
+  });
+
+  it("changes nothing for ordinary names", () => {
+    expect(checkLocalPart("kripsy", { allowReserved: true })).toEqual({ ok: true, value: "kripsy" });
+    expect(checkLocalPart("ab", { allowReserved: true }).ok).toBe(false);
+  });
+});
+
+describe("parseReservedAddressOwners", () => {
+  it("splits, trims and lowercases", () => {
+    expect([...parseReservedAddressOwners(" Owner@Example.com , second@example.org,,")]).toEqual([
+      "owner@example.com",
+      "second@example.org",
+    ]);
+  });
+
+  it("is empty when the env var is empty or unset", () => {
+    expect(parseReservedAddressOwners(undefined).size).toBe(0);
+    expect(parseReservedAddressOwners(null).size).toBe(0);
+    expect(parseReservedAddressOwners("").size).toBe(0);
+    expect(parseReservedAddressOwners(" , ").size).toBe(0);
+  });
+});
+
+describe("isReservedAddressOwner", () => {
+  const ORIGINAL = process.env.SHARED_RESERVED_ADDRESS_OWNERS;
+  afterEach(() => {
+    if (ORIGINAL === undefined) delete process.env.SHARED_RESERVED_ADDRESS_OWNERS;
+    else process.env.SHARED_RESERVED_ADDRESS_OWNERS = ORIGINAL;
+  });
+
+  it("matches case-insensitively", () => {
+    expect(isReservedAddressOwner("OWNER@example.com", "owner@example.com")).toBe(true);
+    expect(isReservedAddressOwner(" owner@example.com ", "Owner@Example.COM")).toBe(true);
+    expect(isReservedAddressOwner("someone@example.com", "owner@example.com")).toBe(false);
+  });
+
+  it("allows nobody when the list is empty or the owner is unknown", () => {
+    expect(isReservedAddressOwner("owner@example.com", "")).toBe(false);
+    expect(isReservedAddressOwner("owner@example.com", undefined)).toBe(false);
+    expect(isReservedAddressOwner(null, "owner@example.com")).toBe(false);
+    expect(isReservedAddressOwner("", "owner@example.com")).toBe(false);
+  });
+
+  it("reads SHARED_RESERVED_ADDRESS_OWNERS by default", () => {
+    delete process.env.SHARED_RESERVED_ADDRESS_OWNERS;
+    expect(isReservedAddressOwner("owner@example.com")).toBe(false);
+    process.env.SHARED_RESERVED_ADDRESS_OWNERS = "owner@example.com";
+    expect(isReservedAddressOwner("Owner@example.com")).toBe(true);
+  });
+});
+
+describe("isSharedInboxAddress", () => {
+  it("is true only for inbox local parts on the shared domain", () => {
+    expect(isSharedInboxAddress("hello@letterstack.site")).toBe(true);
+    expect(isSharedInboxAddress("Hello@LetterStack.site")).toBe(true);
+    expect(isSharedInboxAddress("kripsy@letterstack.site")).toBe(false);
+    expect(isSharedInboxAddress("newsletter@letterstack.site")).toBe(false);
+    expect(isSharedInboxAddress("hello@acme.org")).toBe(false);
+  });
+});
+
 describe("resolveReplyTo", () => {
   const owner = "owner@example.com";
 
@@ -188,6 +279,31 @@ describe("resolveReplyTo", () => {
     ).toBe("team@kripsy.in");
     expect(resolveReplyTo({ fromEmail: "kripsy@letterstack.site", replyTo: null, ownerEmail: owner })).toBe(owner);
     expect(resolveReplyTo({ fromEmail: "newsletter@letterstack.site", ownerEmail: owner })).toBe(owner);
+  });
+
+  it("sends replies to hello@ itself, never to the default or the owner", () => {
+    expect(
+      resolveReplyTo({
+        fromEmail: "hello@letterstack.site",
+        defaultReplyTo: "team@kripsy.in",
+        ownerEmail: owner,
+      }),
+    ).toBe("hello@letterstack.site");
+    expect(resolveReplyTo({ fromEmail: "Hello@letterstack.site", replyTo: "  ", ownerEmail: owner })).toBe(
+      "hello@letterstack.site",
+    );
+    expect(resolveReplyTo({ fromEmail: "hello@letterstack.site" })).toBe("hello@letterstack.site");
+  });
+
+  it("keeps an explicit reply-to on hello@", () => {
+    expect(
+      resolveReplyTo({
+        fromEmail: "hello@letterstack.site",
+        replyTo: "desk@kripsy.in",
+        defaultReplyTo: "team@kripsy.in",
+        ownerEmail: owner,
+      }),
+    ).toBe("desk@kripsy.in");
   });
 
   it("adds nothing for a workspace's own verified domain", () => {
