@@ -112,9 +112,9 @@ export async function deleteSignupForm(organizationId: string, id: string) {
 }
 
 /**
- * Bump the confirmed-subscriber tally by one. Called from the public confirm
- * path (no org scope — the caller has already validated a signed token), so it
- * keys on the form id alone.
+ * Bump the subscriber tally by one. Called from the public subscribe route
+ * (no org scope — the caller has already loaded the form by its public key), so
+ * it keys on the form id alone.
  */
 export async function incrementSubscriberCount(id: string) {
   await db

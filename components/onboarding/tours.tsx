@@ -143,7 +143,7 @@ export const tours: Tour[] = [
         content: (
           <>
             Signup forms you can embed on your own site. New subscribers land
-            straight in your audience here, confirmed by double opt-in.
+            straight in your audience here as soon as they sign up.
           </>
         ),
         selector: "#tour-rail-forms",

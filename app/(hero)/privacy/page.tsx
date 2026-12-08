@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "How LetterStack collects, uses, shares and protects personal data, including data received from Google APIs.",
 };
 
-const UPDATED = "29 November 2026";
+const UPDATED = "8 December 2026";
 
 // Where legal questions go. Set NEXT_PUBLIC_CONTACT_EMAIL per deployment.
 const CONTACT_EMAIL =
@@ -128,11 +128,11 @@ const SECTIONS: LegalSection[] = [
       "We do not sell personal data and we do not share it for advertising. We do rely on a small number of infrastructure providers, each processing only what its function requires:",
       {
         list: [
-          "Neon — managed PostgreSQL. Stores essentially all of the application data described above.",
-          "Vercel — application hosting and edge delivery. Processes request data and server logs.",
+          "Neon — managed PostgreSQL, Singapore region. Stores essentially all of the application data described above.",
+          "Vercel — application hosting (Singapore region) and global edge delivery. Processes request data and server logs.",
           "Amazon Web Services (Simple Email Service), Mumbai region (ap-south-1) — sending email and reporting delivery events. Processes recipient addresses and message content.",
           "Google LLC — Google sign-in and the Gmail send integration where you enable it. Processes the data described in the Google section above.",
-          "Upstash (QStash) — the queue that fans a large send out into batches. Processes campaign and batch identifiers.",
+          "Upstash (QStash), US region — the queue that fans a large send out into batches. Processes campaign and batch identifiers.",
           "UploadThing — hosting for images you upload into emails. Processes those image files.",
           "Razorpay — payment processing. Processes your payment details directly; we receive only the transaction record.",
           "Resend — a standby email sending provider, used only if our primary sending path is unavailable.",
@@ -145,7 +145,7 @@ const SECTIONS: LegalSection[] = [
     id: "transfers",
     heading: "Where data is processed",
     blocks: [
-      "We send email from the AWS Mumbai region. Our other providers are established in, or operate infrastructure in, the United States and the European Union, so personal data may be processed outside India and outside your own country.",
+      "We send email from the AWS Mumbai region (ap-south-1). The application runs on Vercel in Singapore, and the database is hosted by Neon in Singapore. Our send queue, Upstash QStash, runs in the United States. Our other providers process data in the countries where they operate, and Vercel delivers pages through a global edge network, so personal data may be processed outside India and outside your own country.",
       "Where data protected by UK or EU law is transferred out of those jurisdictions, our providers rely on Standard Contractual Clauses or an equivalent approved safeguard. We do not transfer personal data to any country to which such transfers are restricted by the Indian government.",
     ],
   },
