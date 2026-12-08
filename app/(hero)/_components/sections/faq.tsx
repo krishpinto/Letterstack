@@ -131,9 +131,10 @@ const ITEMS: Item[] = [
     q: "Where is my data stored?",
     a: (
       <>
-        Email is sent through Amazon SES in Mumbai (ap-south-1). The database, hosting and
-        other providers run in the United States and the European Union, so data may be
-        processed outside India. Your lists stay yours: we use them only to send your
+        Email is sent through Amazon SES in Mumbai (ap-south-1). The app runs on Vercel and
+        the database on Neon, both in Singapore. Our send queue (Upstash QStash) runs in the
+        United States, and other providers may process data where they operate, so data may
+        be processed outside India. Your lists stay yours: we use them only to send your
         campaigns, and never sell them. The <Link href="/privacy">Privacy Policy</Link> lists
         every provider.
       </>
