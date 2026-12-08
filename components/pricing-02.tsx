@@ -17,11 +17,25 @@ import {
   type PlanKey,
   yearlyPricing,
 } from "@/lib/plans/limits";
+import {
+  billedInRupeesNote,
+  formatPrice,
+  numberLocale,
+  planPrice,
+  REGIONAL_PRICES,
+  yearlyListPrice,
+  type DisplayCurrency,
+} from "@/lib/plans/regional-prices";
 
-// Every figure and price on this page comes from lib/plans/limits.ts — the
-// same table the send path and the import guard enforce against. This page
-// used to keep its own hardcoded copy, which is how it ended up advertising
-// a tier the rest of the app had never heard of.
+// Every figure on this page comes from lib/plans/limits.ts — the same table
+// the send path and the import guard enforce against — and every price from
+// lib/plans/regional-prices.ts, which reads its rupee row from that table.
+// This page used to keep its own hardcoded copy, which is how it ended up
+// advertising a tier the rest of the app had never heard of.
+//
+// `currency` comes from the server (the visitor's country). Outside India the
+// figures are approximate and marked "≈", with the rupee amount checkout
+// will actually charge written under each one.
 //
 // Yearly is ten months' price on every tier — pay for 10, get 12. One rule
 // across the table keeps the discount easy to explain and easy to verify.
@@ -50,17 +64,17 @@ const YEARLY_BADGE = (() => {
   return `${pricing.monthsFree} months free`;
 })();
 
-const plans: PlanCard[] = PLAN_ORDER.map((key, index) => {
+const buildPlans = (currency: DisplayCurrency): PlanCard[] => PLAN_ORDER.map((key, index) => {
   const limits = PLAN_LIMITS[key];
   const previous = index > 0 ? PLAN_LIMITS[PLAN_ORDER[index - 1]] : null;
   return {
     key,
     name: limits.label,
-    monthlyPrice: limits.monthlyPrice,
-    yearlyPrice: limits.yearlyPrice,
-    yearlyListPrice: yearlyPricing(key)?.list ?? null,
+    monthlyPrice: planPrice(key, "monthly", currency),
+    yearlyPrice: planPrice(key, "yearly", currency),
+    yearlyListPrice: yearlyListPrice(key, currency),
     description: limits.blurb,
-    features: planHighlights(key),
+    features: planHighlights(key, numberLocale(currency)),
     includesLabel: previous
       ? `Everything in ${previous.label}, plus`
       : `${limits.label} includes`,
@@ -100,7 +114,14 @@ function positionPill(
   pill.style.width = `${tab.offsetWidth}px`;
 }
 
-export function Pricing02() {
+export function Pricing02({
+  currency = "INR",
+}: {
+  /** Which currency to show. Checkout charges INR whatever this is. */
+  currency?: DisplayCurrency;
+}) {
+  const plans = buildPlans(currency);
+  const approximate = !REGIONAL_PRICES[currency].chargeable;
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
   const pillRef = useRef<HTMLSpanElement>(null);
   const monthlyTabRef = useRef<HTMLButtonElement>(null);
@@ -330,6 +351,13 @@ export function Pricing02() {
           {plans.map((plan, planIndex) => {
             const price =
               billingCycle === "monthly" ? plan.monthlyPrice : plan.yearlyPrice;
+            // What checkout will charge for this card, shown under a
+            // converted price. Null on Free and Business.
+            const rupees = planPrice(plan.key, billingCycle, "INR");
+            const rupeeNote =
+              approximate && price && rupees
+                ? billedInRupeesNote(formatPrice(rupees, "INR"))
+                : null;
 
             return (
               <article
@@ -365,6 +393,11 @@ export function Pricing02() {
                       </span>
                     ) : (
                       <>
+                        {rupeeNote ? (
+                          <span className="pb-1 text-2xl font-medium leading-none text-slate-400 dark:text-zinc-500">
+                            ≈
+                          </span>
+                        ) : null}
                         <span
                           ref={(element) => {
                             priceRefs.current[planIndex] = element;
@@ -377,7 +410,7 @@ export function Pricing02() {
                             } as CSSProperties
                           }
                         >
-                          {`₹${price.toLocaleString("en-IN")}`
+                          {formatPrice(price, currency)
                             .split("")
                             .map((character, index, characters) => (
                               <span
@@ -404,12 +437,20 @@ export function Pricing02() {
                             two months free rather than as the price. */}
                         {billingCycle === "yearly" && plan.yearlyListPrice && (
                           <span className="pb-1.5 text-sm text-slate-400 line-through decoration-slate-300 dark:text-zinc-500 dark:decoration-zinc-600">
-                            ₹{plan.yearlyListPrice.toLocaleString("en-IN")}
+                            {formatPrice(plan.yearlyListPrice, currency)}
                           </span>
                         )}
                       </>
                     )}
                   </div>
+
+                  {/* Same height on every card, empty on Free and Business,
+                      so the four cards stay aligned outside India too. */}
+                  {approximate ? (
+                    <p className="mb-4 mt-2 min-h-10 text-xs leading-5 text-slate-500 dark:text-zinc-400">
+                      {rupeeNote}
+                    </p>
+                  ) : null}
 
                   <Link
                     href={plan.href}
@@ -449,8 +490,20 @@ export function Pricing02() {
         </div>
 
         <div className="mt-5 flex flex-col gap-2 text-xs text-slate-400 dark:text-zinc-600 sm:flex-row sm:items-center sm:justify-between">
-          <p>No card needed on Free. Pay by UPI, card, or netbanking.</p>
-          <p>Prices in INR, exclusive of GST.</p>
+          {approximate ? (
+            <>
+              <p>No card needed on Free.</p>
+              <p>
+                {currency} prices are approximate. Checkout charges Indian
+                rupees.
+              </p>
+            </>
+          ) : (
+            <>
+              <p>No card needed on Free. Pay by UPI, card, or netbanking.</p>
+              <p>Prices in INR, exclusive of GST.</p>
+            </>
+          )}
         </div>
       </div>
     </section>

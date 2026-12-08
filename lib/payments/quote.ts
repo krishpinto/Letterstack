@@ -8,7 +8,7 @@
 import { latestPaidDailyRate } from "@/db/payments";
 import { activePlanAt } from "@/lib/plans/active";
 import type { PlanKey } from "@/lib/plans/limits";
-import { getPaymentItem } from "./catalog";
+import { chargeFor } from "./catalog";
 import { quoteCheckout, type CheckoutQuote, type StoredPeriod } from "./plan-period";
 
 /** Null for an item that grants no plan — there is nothing to quote. */
@@ -17,8 +17,11 @@ export async function quoteItemForOrganization(
   itemKey: string,
   now: Date = new Date(),
 ): Promise<CheckoutQuote | null> {
-  const item = getPaymentItem(itemKey);
-  if (!item?.grantsPlan) return null;
+  // Days and rates are compared in paise, so the quote is always in the
+  // currency checkout charges.
+  const charge = chargeFor(itemKey);
+  if (!charge.ok || !charge.item.grantsPlan) return null;
+  const { item } = charge;
 
   const running = activePlanAt(organization, now);
   const rate =
@@ -31,7 +34,7 @@ export async function quoteItemForOrganization(
     purchase: {
       plan: item.grantsPlan as PlanKey,
       days: item.planDays,
-      amountPaise: item.amount,
+      amountPaise: charge.amount,
     },
     currentDailyRatePaise: rate,
     now,

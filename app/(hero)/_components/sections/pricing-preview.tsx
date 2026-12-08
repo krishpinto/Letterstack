@@ -10,14 +10,24 @@ import {
   type PlanKey,
   yearlyPricing,
 } from "@/lib/plans/limits";
+import {
+  billedInRupeesNote,
+  formatPrice,
+  numberLocale,
+  planPrice,
+  REGIONAL_PRICES,
+  type DisplayCurrency,
+} from "@/lib/plans/regional-prices";
 import { cn } from "@/lib/utils";
 
 import { Frame } from "../frame";
 import { CellGrid, SectionIntro, button, displayFont, focusRing } from "../landing-ui";
 
 // A compact version of /pricing. Every name, price and limit is read from
-// lib/plans/limits.ts, the same table the app enforces, and formatted the way
-// components/pricing-02.tsx formats it, so the two pages cannot disagree.
+// lib/plans/limits.ts and lib/plans/regional-prices.ts, the tables the app
+// enforces and charges from, and formatted the way components/pricing-02.tsx
+// formats it, so the two pages cannot disagree. Outside India the prices are
+// approximate ("≈") with the rupee amount checkout charges under each.
 // Monthly prices only; the yearly discount is one line under the grid.
 
 // Contacts, emails a month, sending domains: the first three entries of
@@ -30,7 +40,13 @@ const yearly = yearlyPricing("pro");
 // The tier /pricing highlights.
 const FEATURED: PlanKey = "pro";
 
-export function PricingPreview() {
+export function PricingPreview({
+  currency = "INR",
+}: {
+  /** Which currency to show. Checkout charges INR whatever this is. */
+  currency?: DisplayCurrency;
+}) {
+  const approximate = !REGIONAL_PRICES[currency].chargeable;
   return (
     <Frame id="pricing">
       <SectionIntro
@@ -44,7 +60,13 @@ export function PricingPreview() {
         {PLAN_ORDER.map((key) => {
           const plan = PLAN_LIMITS[key];
           const featured = key === FEATURED;
-          const limits = planHighlights(key).slice(0, LIMITS_SHOWN);
+          const limits = planHighlights(key, numberLocale(currency)).slice(0, LIMITS_SHOWN);
+          const price = planPrice(key, "monthly", currency);
+          const rupees = planPrice(key, "monthly", "INR");
+          const rupeeNote =
+            approximate && price && rupees
+              ? billedInRupeesNote(formatPrice(rupees, "INR"))
+              : null;
 
           return (
             <div key={key} className="flex flex-col bg-white p-6 sm:p-8">
@@ -54,7 +76,7 @@ export function PricingPreview() {
               </p>
 
               <p className="mt-6 flex items-baseline gap-1.5">
-                {plan.monthlyPrice === null ? (
+                {price === null ? (
                   // Quoted per deal on /pricing too: a number here would be made up.
                   <span
                     className="text-3xl font-semibold tracking-tight text-neutral-950"
@@ -64,16 +86,26 @@ export function PricingPreview() {
                   </span>
                 ) : (
                   <>
+                    {rupeeNote ? (
+                      <span className="text-xl text-neutral-400">≈</span>
+                    ) : null}
                     <span
                       className="text-3xl font-semibold tabular-nums tracking-tight text-neutral-950"
                       style={displayFont}
                     >
-                      ₹{plan.monthlyPrice.toLocaleString("en-IN")}
+                      {formatPrice(price, currency)}
                     </span>
                     <span className="text-sm text-neutral-400">/ month</span>
                   </>
                 )}
               </p>
+              {/* Same height on every card, empty on Free and Business, so
+                  the limit lists stay level outside India too. */}
+              {approximate ? (
+                <p className="mt-2 text-pretty text-xs leading-relaxed text-neutral-500 sm:min-h-[3lh]">
+                  {rupeeNote}
+                </p>
+              ) : null}
 
               <ul className="mt-6 space-y-2.5 border-t border-neutral-100 pt-6">
                 {limits.map((line) => (
@@ -110,7 +142,10 @@ export function PricingPreview() {
       <div className="flex flex-col gap-3 border-t border-neutral-200 px-6 py-5 text-sm text-neutral-500 sm:flex-row sm:items-center sm:justify-between sm:px-8">
         <p className="text-pretty">
           {yearly && <>Pay yearly and get {yearly.monthsFree} months free. </>}
-          No card needed on Free. Prices in INR, exclusive of GST.
+          No card needed on Free.{" "}
+          {approximate
+            ? `${currency} prices are approximate. Checkout charges Indian rupees.`
+            : "Prices in INR, exclusive of GST."}
         </p>
         <Link
           href="/pricing"

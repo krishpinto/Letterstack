@@ -20,16 +20,18 @@ import { currentOrganizationId, currentUserId } from "@/lib/auth-helpers";
 import { isAdmin } from "@/lib/admin";
 import { auth, GOOGLE_AUTH_ENABLED } from "@/lib/auth";
 import { limitsFor } from "@/lib/plans/limits";
+import { displayCurrencyForRequest } from "@/lib/pricing/request-currency";
 import { SettingsShell } from "@/components/settings/settings-shell";
 
 export default async function SettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ section?: string | string[] }>;
+  searchParams: Promise<{ section?: string | string[]; currency?: string | string[] }>;
 }) {
+  const params = await searchParams;
   // Settings → Domains was a second copy of /dashboard/domains. Old links
   // land on the one that remains.
-  if ((await searchParams).section === "domains") redirect("/dashboard/domains");
+  if (params.section === "domains") redirect("/dashboard/domains");
 
   const userId = await currentUserId();
   if (!userId) redirect("/login");
@@ -103,6 +105,7 @@ export default async function SettingsPage({
           isTrial: plan.isTrial,
           trialEnded: plan.trialEnded,
           daysLeft: plan.daysLeft,
+          currency: await displayCurrencyForRequest(params.currency),
         }}
         sending={{
           defaults: senderDefaults,
